@@ -84,6 +84,41 @@ describe('toHttpError', () => {
     });
   });
 
+  it('keeps the status and message of a client error raised by Express middleware', () => {
+    // body-parser rejects bodies over its limit with an http-errors error, not an HttpException.
+    const tooLarge = Object.assign(new Error('request entity too large'), {
+      status: 413,
+      statusCode: 413,
+      expose: true,
+      type: 'entity.too.large',
+    });
+
+    const result = toHttpError(tooLarge);
+
+    expect(result.status).toBe(413);
+    expect(result.body.error).toEqual({
+      code: 'BAD_USER_INPUT',
+      message: 'request entity too large',
+    });
+  });
+
+  it('maps an exposed 401 middleware error to its listed code', () => {
+    const unauthorized = Object.assign(new Error('Unauthorized'), { status: 401, expose: true });
+
+    expect(toHttpError(unauthorized).body.error.code).toBe('UNAUTHENTICATED');
+  });
+
+  it.each([
+    ['a non-exposed client status', { status: 400, expose: false }],
+    ['an exposed server status', { status: 502, expose: true }],
+    ['a non-numeric status', { status: '413', expose: true }],
+  ])('hides the message of an error with %s', (_case, fields) => {
+    const result = toHttpError(Object.assign(new Error('upstream 10.0.0.3 refused'), fields));
+
+    expect(result.status).toBe(500);
+    expect(result.body.error.code).toBe('INTERNAL_SERVER_ERROR');
+  });
+
   it('maps any other thrown value to a generic 500 without leaking its message', () => {
     const result = toHttpError(new Error('relation "users" does not exist'));
 

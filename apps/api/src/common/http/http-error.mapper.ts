@@ -31,7 +31,31 @@ const CODE_BY_CLIENT_STATUS: ReadonlyMap<number, ApiErrorCode> = new Map([
 ]);
 
 const SERVICE_UNAVAILABLE_STATUS: number = HttpStatus.SERVICE_UNAVAILABLE;
+const FIRST_CLIENT_ERROR_STATUS: number = HttpStatus.BAD_REQUEST;
 const FIRST_SERVER_ERROR_STATUS: number = HttpStatus.INTERNAL_SERVER_ERROR;
+
+/**
+ * An `http-errors` error, which Express middleware such as body-parser raises (413 for a body
+ * over the limit, 415 for an unsupported charset). `expose` is true only for client errors whose
+ * message is safe to show.
+ */
+interface ExposedClientError extends Error {
+  readonly status: number;
+  readonly expose: true;
+}
+
+function isExposedClientError(exception: unknown): exception is ExposedClientError {
+  if (!(exception instanceof Error) || !('status' in exception) || !('expose' in exception)) {
+    return false;
+  }
+  const { status, expose } = exception;
+  return (
+    expose === true &&
+    typeof status === 'number' &&
+    status >= FIRST_CLIENT_ERROR_STATUS &&
+    status < FIRST_SERVER_ERROR_STATUS
+  );
+}
 
 function failure(status: number, code: ApiErrorCode, message: string): HttpError {
   return { status, body: { success: false, data: null, error: { code, message }, meta: null } };
@@ -43,6 +67,10 @@ const INTERNAL_ERROR = failure(
   'Internal server error',
 );
 
+function clientFailure(status: number, message: string): HttpError {
+  return failure(status, CODE_BY_CLIENT_STATUS.get(status) ?? 'BAD_USER_INPUT', message);
+}
+
 function fromHttpException(exception: HttpException): HttpError {
   const status = exception.getStatus();
   if (status === SERVICE_UNAVAILABLE_STATUS) {
@@ -51,13 +79,14 @@ function fromHttpException(exception: HttpException): HttpError {
   if (status >= FIRST_SERVER_ERROR_STATUS) {
     return INTERNAL_ERROR;
   }
-  return failure(status, CODE_BY_CLIENT_STATUS.get(status) ?? 'BAD_USER_INPUT', exception.message);
+  return clientFailure(status, exception.message);
 }
 
 /**
- * Maps anything thrown by a handler to an HTTP status and failure envelope. Domain errors and
- * client-side Nest exceptions keep their message; everything else becomes a generic 500 so
- * internals (SQL, hosts, stack traces) never reach the client.
+ * Maps anything thrown by a handler or middleware to an HTTP status and failure envelope.
+ * Domain errors, client-side Nest exceptions and exposed `http-errors` client errors keep their
+ * message; everything else becomes a generic 500 so internals (SQL, hosts, stack traces) never
+ * reach the client.
  */
 export function toHttpError(exception: unknown): HttpError {
   if (exception instanceof DomainError) {
@@ -65,6 +94,9 @@ export function toHttpError(exception: unknown): HttpError {
   }
   if (exception instanceof HttpException) {
     return fromHttpException(exception);
+  }
+  if (isExposedClientError(exception)) {
+    return clientFailure(exception.status, exception.message);
   }
   return INTERNAL_ERROR;
 }
