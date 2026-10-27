@@ -1,0 +1,39 @@
+# pawmap-web (PLAN §8). Deployed by .github/workflows/deploy.yml; by hand, from the repo root:
+#   fly deploy . --config fly/web.toml --ha=false
+# No secrets: the API origin is compiled into the build (rewrites), so it is a build arg.
+app = "pawmap-web"
+primary_region = "fra"
+swap_size_mb = 512
+# Nest and Next shut down gracefully on SIGTERM (Fly sends SIGINT by default).
+kill_signal = "SIGTERM"
+kill_timeout = "30s"
+
+[build]
+  dockerfile = "../apps/web/Dockerfile"
+
+  [build.args]
+    # Flycast: private network, wakes the stopped API machine (see fly/api.toml).
+    API_INTERNAL_URL = "http://pawmap-api.flycast:3001"
+
+[env]
+  PORT = "3000"
+  # Fly sets HOSTNAME to the machine ID; Next's standalone server binds to HOSTNAME.
+  HOSTNAME = "0.0.0.0"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

@@ -1,0 +1,88 @@
+/**
+ * Rewrites and security headers for `next.config.ts` (PLAN §3.1). Kept here as pure functions so
+ * they are unit-tested; Next evaluates them at build time, so `API_INTERNAL_URL` is a build arg.
+ */
+
+export const DEFAULT_API_INTERNAL_URL = 'http://localhost:3001';
+
+/** Two years, the value the HSTS preload list asks for. */
+const HSTS_MAX_AGE_S = 63_072_000;
+
+interface RouteRewrite {
+  readonly source: string;
+  readonly destination: string;
+}
+
+interface HeaderRule {
+  readonly source: string;
+  // Mutable because Next's `Header` type is; every call returns a fresh array.
+  readonly headers: { readonly key: string; readonly value: string }[];
+}
+
+/** The API origin the web server proxies to: Flycast in production, localhost in development. */
+export function resolveApiInternalUrl(value: string | undefined): string {
+  if (value === undefined || value === '') {
+    return DEFAULT_API_INTERNAL_URL;
+  }
+  const url = URL.parse(value);
+  if (url === null || !['http:', 'https:'].includes(url.protocol) || url.pathname !== '/') {
+    throw new Error('API_INTERNAL_URL must be an http(s) origin such as http://pawmap-api.flycast');
+  }
+  return url.origin;
+}
+
+/** Same-origin data calls: the browser never talks to the API host for GraphQL or REST. */
+export function buildRewrites(apiInternalUrl: string): RouteRewrite[] {
+  return [
+    { source: '/graphql', destination: `${apiInternalUrl}/graphql` },
+    { source: '/api/v1/:path*', destination: `${apiInternalUrl}/api/v1/:path*` },
+  ];
+}
+
+/**
+ * Headers for every route. `script-src` needs 'unsafe-inline' for Next's inline hydration
+ * scripts; nonces would force every page to render dynamically. `connect-src` gains the
+ * Socket.IO origin in step 15.
+ */
+export function buildSecurityHeaders({ dev }: { readonly dev: boolean }): HeaderRule[] {
+  return [
+    {
+      source: '/:path*',
+      headers: [
+        { key: 'Content-Security-Policy', value: contentSecurityPolicy(dev) },
+        {
+          key: 'Strict-Transport-Security',
+          value: `max-age=${String(HSTS_MAX_AGE_S)}; includeSubDomains`,
+        },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+        {
+          key: 'Permissions-Policy',
+          value: 'geolocation=(self), camera=(), microphone=(), payment=(), usb=()',
+        },
+      ],
+    },
+  ];
+}
+
+function contentSecurityPolicy(dev: boolean): string {
+  // React Refresh evaluates code and the dev server pushes updates over a websocket.
+  const scriptSrc = dev ? "'self' 'unsafe-inline' 'unsafe-eval'" : "'self' 'unsafe-inline'";
+  const connectSrc = dev ? "'self' ws:" : "'self'";
+  return [
+    "default-src 'self'",
+    `script-src ${scriptSrc}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    `connect-src ${connectSrc}`,
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}

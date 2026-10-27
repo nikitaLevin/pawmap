@@ -1,0 +1,112 @@
+# PLAN §10.6. Deploys main to Fly.io after CI passes on it: api → notifications → web.
+# Each app has its own deploy token (FLY_DEPLOY_TOKEN_*), scoped to that app only.
+# pawmap-redis is deployed by hand (fly/redis.toml); it changes rarely and holds state.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  # Re-deploy the current main by hand, e.g. after rotating a secret.
+  workflow_dispatch:
+
+# One deploy at a time; a newer one waits instead of cancelling a deploy half-way.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FLYCTL_VERSION: 0.4.123
+  WEB_URL: https://pawmap-web.fly.dev
+  API_URL: https://pawmap-api.fly.dev
+  # Stopped machines start on the first request, and Neon resumes a suspended compute,
+  # so smoke tests retry for about a minute before failing.
+  SMOKE_CURL: curl --fail --silent --show-error --max-time 10 --retry 12 --retry-delay 5 --retry-all-errors
+
+jobs:
+  api:
+    name: Deploy api
+    # Only a green CI run of a push to main (never a PR run, never a failure), or a manual run
+    # started on main (never another branch).
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The commit CI tested, not whatever main points to by now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: superfly/flyctl-actions/setup-flyctl@1.5
+        with:
+          version: ${{ env.FLYCTL_VERSION }}
+      # The release_command runs the migrations first; if they fail, the old release stays.
+      - name: Deploy
+        run: flyctl deploy . --config fly/api.toml --remote-only --ha=false --yes
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_DEPLOY_TOKEN_API }}
+      - name: Smoke test (readiness checks Postgres and Redis)
+        run: $SMOKE_CURL "$API_URL/api/v1/health/ready"
+
+  notifications:
+    name: Deploy notifications
+    needs: api
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_DEPLOY_TOKEN_NOTIFICATIONS }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: superfly/flyctl-actions/setup-flyctl@1.5
+        with:
+          version: ${{ env.FLYCTL_VERSION }}
+      - name: Deploy
+        run: flyctl deploy . --config fly/notifications.toml --remote-only --ha=false --yes
+      # The worker has no public address, so the smoke test reads Fly's health check results.
+      # An auto-stopped machine runs no checks and a deploy may leave it stopped, so start it first;
+      # the proxy stops it again once it is idle.
+      - name: Smoke test (Fly health checks pass)
+        run: |
+          for id in $(flyctl machine list --app pawmap-notifications --json | jq -r '.[].id'); do
+            flyctl machine start "$id" --app pawmap-notifications
+          done
+          for attempt in $(seq 1 12); do
+            if flyctl checks list --app pawmap-notifications --json \
+              | jq --exit-status '[.[][] | .status] | length > 0 and all(. == "passing")' >/dev/null; then
+              echo "Health checks passing"
+              exit 0
+            fi
+            echo "Attempt $attempt: health checks not passing yet"
+            sleep 5
+          done
+          flyctl checks list --app pawmap-notifications
+          exit 1
+
+  web:
+    name: Deploy web
+    needs: notifications
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: superfly/flyctl-actions/setup-flyctl@1.5
+        with:
+          version: ${{ env.FLYCTL_VERSION }}
+      - name: Deploy
+        run: flyctl deploy . --config fly/web.toml --remote-only --ha=false --yes
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_DEPLOY_TOKEN_WEB }}
+      # The GraphQL `{ __typename }` smoke test (PLAN §10.2) joins once /graphql exists (step 7).
+      - name: Smoke test (page renders, rewrite reaches the API over Flycast)
+        run: |
+          $SMOKE_CURL --output /dev/null "$WEB_URL/"
+          $SMOKE_CURL "$WEB_URL/api/v1/health/ready"

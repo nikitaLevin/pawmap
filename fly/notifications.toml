@@ -1,0 +1,42 @@
+# pawmap-notifications (PLAN §3.3, §8). Deployed by .github/workflows/deploy.yml; by hand:
+#   fly deploy . --config fly/notifications.toml --ha=false
+# No public IPs: only a private Flycast address (fly ips allocate-v6 --private).
+# Secrets: REDIS_URL (read from step 9 on).
+app = "pawmap-notifications"
+primary_region = "fra"
+swap_size_mb = 512
+# Nest and Next shut down gracefully on SIGTERM (Fly sends SIGINT by default).
+kill_signal = "SIGTERM"
+kill_timeout = "30s"
+
+[build]
+  dockerfile = "../apps/notifications/Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  HEALTH_PORT = "8080"
+
+# Internal /health only. The machine stops when no requests arrive and starts on the next
+# Flycast request; BullMQ jobs alone do not wake it, so step 9 must decide how enqueueing
+# wakes the worker (PLAN §8).
+[[services]]
+  internal_port = 8080
+  protocol = "tcp"
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[services.ports]]
+    port = 80
+    handlers = ["http"]
+
+  [[services.http_checks]]
+    grace_period = "10s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

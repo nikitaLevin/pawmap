@@ -1,0 +1,57 @@
+# pawmap-api (PLAN §8). Deployed by .github/workflows/deploy.yml; by hand, from the repo root:
+#   fly deploy . --config fly/api.toml --ha=false
+# Secrets (fly secrets set): DATABASE_URL (Neon, direct connection), REDIS_URL.
+app = "pawmap-api"
+primary_region = "fra"
+# Headroom for the 256 MB machine; swap lives on the rootfs and costs nothing extra.
+swap_size_mb = 512
+# Nest and Next shut down gracefully on SIGTERM (Fly sends SIGINT by default).
+kill_signal = "SIGTERM"
+kill_timeout = "30s"
+
+[build]
+  dockerfile = "../apps/api/Dockerfile"
+
+[deploy]
+  # Runs in a temporary machine from the new image; a failure aborts the deploy (PLAN §10.6).
+  release_command = "node node_modules/typeorm/cli.js migration:run -d dist/infra/db/data-source.js"
+
+[env]
+  NODE_ENV = "production"
+  PORT = "3001"
+  LOG_LEVEL = "info"
+
+# Public HTTPS: the Socket.IO origin (step 15). Stops when idle, starts on the next request.
+[http_service]
+  internal_port = 3001
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  # Liveness only: a Neon or Redis outage must not restart the machine (readiness is /ready).
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/api/v1/health"
+
+# Private plain HTTP for the web app's rewrites over Flycast (http://pawmap-api.flycast:3001).
+# A separate port, because force_https above would redirect Flycast requests on port 80.
+# The app has only a shared IPv4, which routes 80 and 443 alone, so this port is never public.
+# Never allocate a public IPv6 for this app: a dedicated address would expose port 3001.
+[[services]]
+  internal_port = 3001
+  protocol = "tcp"
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[services.ports]]
+    port = 3001
+    handlers = ["http"]
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

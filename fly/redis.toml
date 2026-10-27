@@ -1,0 +1,20 @@
+# pawmap-redis (PLAN §8): one always-on machine with a volume, reachable only on the private
+# network as pawmap-redis.internal:6379 (no services, so no public address and no auto-stop).
+# Deployed by hand when the image changes, from the repo root (the build context is fly/):
+#   fly deploy --config fly/redis.toml --ha=false
+# Secret: REDIS_PASSWORD. Clients use redis://default:<password>@pawmap-redis.internal:6379?family=6
+app = "pawmap-redis"
+primary_region = "fra"
+swap_size_mb = 512
+
+[build]
+  dockerfile = "redis/Dockerfile"
+
+[mounts]
+  source = "redis_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

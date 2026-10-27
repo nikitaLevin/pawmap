@@ -82,13 +82,27 @@ describe('buildPinoHttpOptions', () => {
     expect(buildPinoHttpOptions({ LOG_LEVEL: 'warn' }).level).toBe('warn');
   });
 
-  it('does not log every request to the health endpoints, which Fly polls', async () => {
-    const { app, lines } = serve(() => undefined);
+  it.each(['/api/v1/health', '/api/v1/health/ready', '/api/v1/health/ready?probe=fly'])(
+    'does not log requests to %s, which Fly polls',
+    async (path) => {
+      const { app, lines } = serve(() => undefined);
 
-    await request(app).get('/api/v1/health/ready');
+      await request(app).get(path);
 
-    expect(lines()).toHaveLength(0);
-  });
+      expect(lines()).toHaveLength(0);
+    },
+  );
+
+  it.each(['/api/v1/healthz', '/api/v1/health-tips', '/api/v1/health/ready/extra'])(
+    'still logs %s, which only looks like a health endpoint',
+    async (path) => {
+      const { app, lines } = serve(() => undefined);
+
+      await request(app).get(path);
+
+      expect(lines()).toHaveLength(1);
+    },
+  );
 
   it('tags every request log line with a request ID', async () => {
     const { app, lines } = serve(() => undefined);
