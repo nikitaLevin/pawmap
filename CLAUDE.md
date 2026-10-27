@@ -66,17 +66,28 @@ MVP features: auth (with email verification and password reset), owner and dog p
 
 ## Running things
 
-> The code does not exist yet. These commands are **planned** and arrive with steps 1–3 of PLAN §9. Update this section when they really work.
+Requires Node ≥ 22.12 and pnpm via corepack (`corepack enable pnpm`; the version is pinned in `package.json`).
+
+**Works now (step 1):**
 
 ```bash
 pnpm install
 
-# Local infrastructure: Postgres+PostGIS, Redis, MinIO, Mailpit
+pnpm turbo dev                         # web http://localhost:3000, api http://localhost:3001 (/api/v1/health), worker
+pnpm turbo lint typecheck test build   # the full local gate; a second run is a full cache hit
+pnpm --filter api test --coverage      # per-package coverage gates: 80% api/notifications/shared-types, 70% web
+pnpm format:check                      # Prettier (Markdown is excluded on purpose)
+```
+
+pnpm enforces a minimum release age for dependencies and runs install scripts only for packages allowlisted under `allowBuilds` in `pnpm-workspace.yaml`. Don't add exclusions to get around either; pick an older version instead.
+
+**Planned** (arrive with later steps of PLAN §9; move them up when they really work):
+
+```bash
+# Local infrastructure: Postgres+PostGIS, Redis, MinIO, Mailpit (step 2)
 docker compose -f docker/compose.yml up -d
 #   Mailpit inbox: http://localhost:8025   MinIO console: http://localhost:9001
 #   Whole stack in containers: docker compose -f docker/compose.yml --profile full up -d
-
-pnpm turbo dev                         # web (Next.js), api and notifications in watch mode
 #   GraphQL sandbox: http://localhost:3001/graphql   Swagger: http://localhost:3001/api/docs
 
 pnpm --filter api db:generate -- Name  # TypeORM: generate a migration from entity changes (review it!)
@@ -85,15 +96,15 @@ pnpm --filter api db:check             # fail if entities changed without a migr
 pnpm --filter api seed:admin           # idempotent admin seed (ADMIN_EMAIL / ADMIN_PASSWORD)
 pnpm --filter api seed:demo            # pre-verified demo accounts
 pnpm turbo codegen                     # regenerate web GraphQL types from apps/api/src/schema.gql
-
-pnpm turbo lint typecheck
-pnpm turbo test                        # unit tests, all packages
 pnpm turbo test:int                    # integration tests for api + notifications (Testcontainers; needs Docker)
 pnpm turbo test:e2e                    # Playwright against `docker compose --profile full`
-pnpm turbo test -- --coverage          # gates: 80% api/notifications/shared-types, 70% web
 ```
 
-Each app has its own `.env.example`; copy it to `.env`. Env is validated with zod at boot, and the app refuses to start if something is missing.
+Each app will have its own `.env.example` (step 2); copy it to `.env`. Env is validated with zod at boot, and the app refuses to start if something is missing.
+
+**ESM everywhere.** NestJS 12 is ESM-only, so every package is `"type": "module"`. Relative imports in the Node apps and `shared-types` end in `.js` (NodeNext). `@pawmap/shared-types` is consumed from its built `dist/`; turbo builds it first (`dependsOn: ["^build"]`). Under ESM, TypeORM relation properties must be typed with `Relation<T>` to avoid circular-import errors (step 4 onward).
+
+**TypeScript is pinned to `~6.0`** because typescript-eslint 8 supports `<6.1`. Don't bump to 7 until typescript-eslint does.
 
 ## Workflow
 
