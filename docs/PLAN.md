@@ -251,8 +251,10 @@ pawmap/
 │   │   │   ├── common/
 │   │   │   │   ├── auth/                 # JWT strategy, JwtAuthGuard, GqlAuthGuard, @CurrentUser,
 │   │   │   │   │                         # @RequireVerifiedEmail + guard, verification-exempt.ts, RolesGuard
+│   │   │   │   ├── errors/               # DomainError subclasses (code → HTTP status / extensions.code)
 │   │   │   │   ├── graphql/              # error formatting, complexity plugin, DataLoader factory, ZodValidationPipe
-│   │   │   │   └── http/                 # envelope interceptor, exception filter, Swagger setup
+│   │   │   │   ├── http/                 # envelope interceptor, exception filter, Swagger setup
+│   │   │   │   └── logging/              # nestjs-pino options: request ID, redaction (shared-types/logging.ts)
 │   │   │   ├── infra/
 │   │   │   │   ├── db/                   # data-source.ts, typeorm config, migrations/
 │   │   │   │   ├── redis/                # ioredis provider, lock helper
@@ -701,7 +703,7 @@ type NearbyWalker = Readonly<{
 | Notifications | Fly app `pawmap-notifications`: worker, no public services, internal `/health` check | `pnpm dev` or the `notifications` service in profile `full` |
 | Postgres + PostGIS | **Neon** free tier (supports PostGIS) in the same region. Fly Managed Postgres is the alternative. | `postgis/postgis:17-3.5` |
 | Redis | **Self-hosted `redis:7` on a Fly Machine with a volume** (`pawmap-redis`, AOF on, `noeviction`). BullMQ's blocking and polling commands are expensive on per-request-billed Redis. Upstash on a fixed-price plan is the alternative. | `redis:7-alpine` with `noeviction` |
-| Object storage | Tigris via `fly storage create` (S3 API) | `minio/minio` |
+| Object storage | Tigris via `fly storage create` (S3 API) | `cgr.dev/chainguard/minio` (MinIO stopped publishing community images in 2025; Chainguard builds it from source) |
 | Email | **Resend** (HTTP API) sending from a verified domain (SPF + DKIM records) | `axllent/mailpit` (SMTP :1025, web UI :8025) |
 | Secrets | `fly secrets set` per app: JWT keys, `DATABASE_URL`, `REDIS_URL`, S3 creds (api); `REDIS_URL`, `RESEND_API_KEY`, `MAIL_FROM` (notifications); `API_INTERNAL_URL`, `NEXT_PUBLIC_SOCKET_URL` (web, build-time for public vars); `ADMIN_EMAIL`, `ADMIN_PASSWORD` (api) | `.env` per app (git-ignored) + `.env.example` |
 
@@ -719,7 +721,7 @@ Each step fits in one focused session and ends with a green CI run and a single 
 |---|---|---|---|---|---|
 | 0 | **Plan** ✅ | — | This document, ADRs, `CLAUDE.md`. | Committed (`8865ac6`, rev. 4 follow-up). | `docs: …` |
 | 1 | **Turborepo scaffold** ✅ | Turborepo | pnpm workspaces + `turbo.json` pipelines. All packages are ESM (NestJS 12 is ESM-only); TypeScript is pinned to `~6.0` until typescript-eslint supports 7. `tsconfig.base.json`, ESLint (typescript-eslint strict), Prettier. `packages/shared-types` (zod, constants). `apps/api` Nest skeleton with `/health`. `apps/notifications` Nest application-context skeleton. `apps/web` Next.js App Router skeleton. Vitest in every package (Nest apps use `unplugin-swc`). | `pnpm turbo lint typecheck test build` passes, and a cache hit appears on the second run. | `chore: scaffold turborepo with web, api, notifications and shared-types` |
-| 2 | **Local infra + TypeORM foundation + CI** | **TypeORM** (DataSource, migrations CLI, naming strategy) | `docker/compose.yml` (postgis, redis, minio, mailpit). Zod env config. `infra/db/data-source.ts` (shared by Nest and the CLI), `synchronize: false`, `SnakeNamingStrategy`, migration `0000` (extensions). Migration scripts (`db:generate`, `db:migrate`, `db:check`). Redis provider. `/health/ready`. pino with redaction. REST envelope and filter. Testcontainers harness that runs migrations. `ci.yml` (turbo lint, typecheck, unit, integration, migration drift check). | `/health/ready` is green locally; CI is green with one integration test against PostGIS. | `chore: add docker compose, TypeORM data source and CI pipeline` |
+| 2 | **Local infra + TypeORM foundation + CI** ✅ | **TypeORM** (DataSource, migrations CLI, naming strategy) | `docker/compose.yml` (postgis, redis, minio, mailpit; the `full` profile moves to step 3 with the Dockerfiles). Options live in `data-source-options.ts`, shared by Nest, the tests and the CLI entry `data-source.ts`; migrations are registered explicitly in `migrations/index.ts`. `SnakeNamingStrategy` is our own (adapted from `typeorm-naming-strategies`, which does not support TypeORM 1.x). ioredis 5 (TypeORM's optional peer). The drift check runs both as an integration test (schema builder) and as `db:check` in CI. Zod env config. `infra/db/data-source.ts` (shared by Nest and the CLI), `synchronize: false`, `SnakeNamingStrategy`, migration `0000` (extensions). Migration scripts (`db:generate`, `db:migrate`, `db:check`). Redis provider. `/health/ready`. pino with redaction. REST envelope and filter. Testcontainers harness that runs migrations. `ci.yml` (turbo lint, typecheck, unit, integration, migration drift check). | `/health/ready` is green locally; CI is green with one integration test against PostGIS. | `chore: add docker compose, TypeORM data source and CI pipeline` |
 | 3 | **First production deploy** | Fly, `turbo prune` | Dockerfiles for all three apps. `fly/*.toml`. Provision Neon, the Redis machine and Tigris. `release_command` migrations. `deploy.yml` (api → notifications → web) with smoke tests. Next.js rewrites to the API and security headers. | The public web URL renders, `/api/v1/health/ready` through the rewrite returns 200, and the worker's health check is green. | `ci: deploy web, api and notifications to Fly.io` |
 | 4 | **JWT auth — backend** | **TypeORM** entities, repositories, transactions · **JWT** (access + rotating refresh) | `User` and `RefreshToken` entities and migration (incl. `email_verified_at`, `role`, `is_demo` columns). Repositories behind interfaces. Register and login with argon2id. Access JWT (`sub`, `ev`, `iat`, `exp`) signed with an asymmetric key (EdDSA/RS256). `passport-jwt` strategy, `JwtAuthGuard`, `@CurrentUser()`. Refresh rotation with reuse detection inside a transaction. Logout. Throttler with Redis storage. Swagger for `/auth/*`. | Unit tests: token service, rotation logic. Integration tests: full auth flow; reuse ⇒ family revoked; transactional rollback on failure. | `feat(api): JWT auth with rotating refresh tokens` |
 | 5 | **Auth — frontend + E2E harness** | Next.js App Router | `(public)` and `(app)` route groups. Login and register forms (shared zod). REST client with single-flight refresh. `AuthProvider`. Protected `(app)` layout. Serwist and the manifest (app shell + offline page). Playwright setup and the first spec (register → land on home). | E2E passes in CI against the compose `full` profile. | `feat(web): auth screens, rest client and Playwright setup` |
@@ -824,7 +826,7 @@ The admin route-table test works the same way for `@Roles('admin')` on `/admin/*
 | Shared contracts | `typecheck` fails across the workspace if `shared-types` changes break a consumer (socket events, queue payloads, zod schemas). |
 | Breaking GraphQL changes (optional) | `graphql-inspector diff` against `main` reports a breaking change without a `breaking-change` label. |
 
-### 10.5 CI pipeline (`.github/workflows/ci.yml`, on every PR and push)
+### 10.5 CI pipeline (`.github/workflows/ci.yml`, on every push to any branch, so PR branches are covered)
 
 1. **setup**: pnpm install with the store cache. Turborepo remote cache if `TURBO_TOKEN` is set, otherwise the local `.turbo` cache restored with `actions/cache`.
 2. **static**: `turbo run lint typecheck` (affected packages on PRs via `--filter=...[origin/main]`).

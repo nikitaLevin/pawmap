@@ -9,16 +9,25 @@
     "start": "node dist/main.js",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts",
+    "db:migrate": "nest build && typeorm migration:run -d dist/infra/db/data-source.js",
+    "db:revert": "nest build && typeorm migration:revert -d dist/infra/db/data-source.js",
+    "db:check": "nest build && typeorm migration:generate --check -d dist/infra/db/data-source.js src/infra/db/migrations/drift",
+    "db:generate": "nest build && node scripts/db-generate.js"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",
     "@nestjs/testing": "^12.0.0",
     "@swc/core": "^1.16.20",
+    "@testcontainers/postgresql": "^12.2.1",
+    "@testcontainers/redis": "^12.2.1",
     "@types/express": "^5.0.6",
+    "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
     "@vitest/coverage-v8": "^5.0.5",
     "supertest": "^7.3.1",
+    "testcontainers": "^12.2.1",
     "unplugin-swc": "^2.0.0",
     "vitest": "^5.0.5"
   },
@@ -26,8 +35,16 @@
     "@nestjs/common": "^12.2.0",
     "@nestjs/core": "^12.2.0",
     "@nestjs/platform-express": "^12.2.0",
+    "@nestjs/typeorm": "^12.0.2",
     "@pawmap/shared-types": "workspace:*",
+    "ioredis": "^5.11.1",
+    "nestjs-pino": "^5.3.1",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "typeorm": "^1.1.2",
+    "zod": "^4.6.7"
   }
 }

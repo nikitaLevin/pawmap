@@ -68,39 +68,47 @@ MVP features: auth (with email verification and password reset), owner and dog p
 
 Requires Node ≥ 22.12 and pnpm via corepack (`corepack enable pnpm`; the version is pinned in `package.json`).
 
-**Works now (step 1):**
+**Works now (steps 1–2):**
 
 ```bash
 pnpm install
+cp apps/api/.env.example apps/api/.env  # values match docker/compose.yml
 
-pnpm turbo dev                         # web http://localhost:3000, api http://localhost:3001 (/api/v1/health), worker
+# Local infrastructure: Postgres+PostGIS, Redis, MinIO, Mailpit
+docker compose -f docker/compose.yml up -d --wait
+#   Mailpit inbox: http://localhost:8025   MinIO console: http://localhost:9001 (pawmap / pawmap-local-only)
+
+pnpm --filter api db:migrate           # apply migrations (the api needs them before /health/ready is green)
+pnpm turbo dev                         # web http://localhost:3000, api http://localhost:3001 (/api/v1/health/ready), worker
 pnpm turbo lint typecheck test build   # the full local gate; a second run is a full cache hit
 pnpm --filter api test --coverage      # per-package coverage gates: 80% api/notifications/shared-types, 70% web
+pnpm turbo test:int                    # integration tests (Testcontainers; needs Docker, not the compose stack)
 pnpm format:check                      # Prettier (Markdown is excluded on purpose)
+
+pnpm --filter api db:generate -- add-users  # migration from entity changes (kebab-case name), then
+                                            # register it in src/infra/db/migrations/index.ts and review the SQL
+pnpm --filter api db:check             # fail if entities changed without a migration (needs a migrated DB)
+pnpm --filter api db:revert            # revert the latest migration
 ```
+
+The `db:*` scripts build the API first and run the TypeORM CLI against `dist/infra/db/data-source.js`. Migrations are listed explicitly in `migrations/index.ts`; a unit test fails if a file is not registered, and an integration test fails if entities drift from the migrations.
 
 pnpm enforces a minimum release age for dependencies and runs install scripts only for packages allowlisted under `allowBuilds` in `pnpm-workspace.yaml`. Don't add exclusions to get around either; pick an older version instead.
 
 **Planned** (arrive with later steps of PLAN §9; move them up when they really work):
 
 ```bash
-# Local infrastructure: Postgres+PostGIS, Redis, MinIO, Mailpit (step 2)
-docker compose -f docker/compose.yml up -d
-#   Mailpit inbox: http://localhost:8025   MinIO console: http://localhost:9001
-#   Whole stack in containers: docker compose -f docker/compose.yml --profile full up -d
+docker compose -f docker/compose.yml --profile full up -d  # whole stack in containers (step 3, with the Dockerfiles)
 #   GraphQL sandbox: http://localhost:3001/graphql   Swagger: http://localhost:3001/api/docs
-
-pnpm --filter api db:generate -- Name  # TypeORM: generate a migration from entity changes (review it!)
-pnpm --filter api db:migrate           # apply migrations
-pnpm --filter api db:check             # fail if entities changed without a migration
 pnpm --filter api seed:admin           # idempotent admin seed (ADMIN_EMAIL / ADMIN_PASSWORD)
 pnpm --filter api seed:demo            # pre-verified demo accounts
 pnpm turbo codegen                     # regenerate web GraphQL types from apps/api/src/schema.gql
-pnpm turbo test:int                    # integration tests for api + notifications (Testcontainers; needs Docker)
 pnpm turbo test:e2e                    # Playwright against `docker compose --profile full`
 ```
 
-Each app will have its own `.env.example` (step 2); copy it to `.env`. Env is validated with zod at boot, and the app refuses to start if something is missing.
+Each app gets its own `.env.example` when it first reads env: the api now; the worker in step 8 and the web app in step 3. Copy it to `.env`, which `main.ts` loads; variables already set in the shell win. Env is validated with zod at boot (`apps/api/src/config/env.ts`), and the app refuses to start if something is missing. The api also refuses to start if Postgres or Redis is unreachable; `/health/ready` reports outages after boot.
+
+**Local Postgres starts empty, like production.** `postgis/postgis` pre-installs PostGIS extensions in its default database; compose and the CI service hide those init scripts so migration 0000 owns the extensions. The image is amd64-only and runs emulated on Apple silicon.
 
 **ESM everywhere.** NestJS 12 is ESM-only, so every package is `"type": "module"`. Relative imports in the Node apps and `shared-types` end in `.js` (NodeNext). `@pawmap/shared-types` is consumed from its built `dist/`; turbo builds it first (`dependsOn: ["^build"]`). Under ESM, TypeORM relation properties must be typed with `Relation<T>` to avoid circular-import errors (step 4 onward).
 
