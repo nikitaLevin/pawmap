@@ -9,7 +9,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(ApiExceptionFilter.name);
 
   catch(exception: unknown, host: ArgumentsHost): unknown {
-    // Not a REST call: hand the error back so GraphQL can format it (step 6).
+    // Not a REST call: hand the error back so GraphQL can format it (step 7).
     if (host.getType() !== 'http') {
       return exception;
     }

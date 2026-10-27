@@ -38,7 +38,7 @@ MVP features: auth (with email verification and password reset), owner and dog p
 | Layer | Choice |
 |---|---|
 | Monorepo | **Turborepo + pnpm workspaces**: `apps/web`, `apps/api`, `apps/notifications`, `packages/shared-types` |
-| Web | **Next.js App Router** (TypeScript) PWA with **Serwist**. Apollo Client + graphql-codegen, react-hook-form + zod, Tailwind. MapLibre GL is client-only (`next/dynamic`, `ssr: false`) with OpenFreeMap tiles. Next.js rewrites proxy `/graphql` and `/api/v1/*` to the API. |
+| Web | **Next.js App Router** (TypeScript) PWA with **Serwist**. Apollo Client + graphql-codegen, react-hook-form + zod, Tailwind + shadcn/ui (design tokens as CSS variables, light and dark themes). MapLibre GL is client-only (`next/dynamic`, `ssr: false`) with OpenFreeMap tiles. Next.js rewrites proxy `/graphql` and `/api/v1/*` to the API. |
 | API | **NestJS + TypeORM** (PostgreSQL 17 + PostGIS) + **JWT** (passport-jwt, rotating refresh cookie). **GraphQL code-first (Apollo)** is the main client API. **REST + Swagger** only for auth, uploads, health, GDPR export and admin. **Socket.IO** (Redis adapter) for walk positions and pushes. |
 | Worker | `apps/notifications`: a NestJS application context consuming **BullMQ** jobs from Redis; sends email through `MailerPort` (Mailpit locally, Resend in production). Web Push comes later. |
 | Shared | `packages/shared-types`: zod schemas, constants, enums, Socket.IO event maps, BullMQ job names and payload schemas |
@@ -106,7 +106,7 @@ pnpm turbo codegen                     # regenerate web GraphQL types from apps/
 pnpm turbo test:e2e                    # Playwright against `docker compose --profile full`
 ```
 
-Each app gets its own `.env.example` when it first reads env: the api now; the worker in step 8 and the web app in step 3. Copy it to `.env`, which `main.ts` loads; variables already set in the shell win. Env is validated with zod at boot (`apps/api/src/config/env.ts`), and the app refuses to start if something is missing. The api also refuses to start if Postgres or Redis is unreachable; `/health/ready` reports outages after boot.
+Each app gets its own `.env.example` when it first reads env: the api now; the worker in step 9 and the web app in step 3. Copy it to `.env`, which `main.ts` loads; variables already set in the shell win. Env is validated with zod at boot (`apps/api/src/config/env.ts`), and the app refuses to start if something is missing. The api also refuses to start if Postgres or Redis is unreachable; `/health/ready` reports outages after boot.
 
 **Local Postgres starts empty, like production.** `postgis/postgis` pre-installs PostGIS extensions in its default database; compose and the CI service hide those init scripts so migration 0000 owns the extensions. The image is amd64-only and runs emulated on Apple silicon.
 
@@ -116,7 +116,7 @@ Each app gets its own `.env.example` when it first reads env: the api now; the w
 
 ## Workflow
 
-1. Find the current step in PLAN §9. Phase A (steps 1–9) builds the foundations with TypeORM, JWT and GraphQL; Phase B adds features. Each step is sized for one session and ends with a green CI run and a single commit.
+1. Find the current step in PLAN §9. Phase A (steps 1–10) builds the foundations with TypeORM, JWT, the design system and GraphQL; Phase B adds features. Each step is sized for one session and ends with a green CI run and a single commit.
 2. Write tests first, then the implementation, then refactor.
 3. Keep functions under about 50 lines and files under about 800 lines, and organise by feature.
 4. Before committing, run lint, typecheck and tests. If the GraphQL schema or entities changed, also commit the updated `schema.gql`, codegen output and migration (CI checks for drift).

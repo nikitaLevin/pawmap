@@ -1,4 +1,4 @@
-// Placeholder landing page; it moves into the (public) route group in step 5.
+// Placeholder landing page; it moves into the (public) route group in step 6.
 export default function HomePage() {
   return (
     <main>

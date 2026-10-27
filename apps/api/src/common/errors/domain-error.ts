@@ -2,7 +2,7 @@ import { type ApiErrorCode } from '@pawmap/shared-types';
 
 /**
  * Base class for errors services throw on purpose. Each carries a shared error code; REST maps
- * it to an HTTP status (common/http), GraphQL to `extensions.code` (step 6). The message is
+ * it to an HTTP status (common/http), GraphQL to `extensions.code` (step 7). The message is
  * shown to clients, so it must never contain internals.
  */
 export abstract class DomainError extends Error {
