@@ -11,7 +11,7 @@ import {
 } from './redis-client.js';
 import { RedisProbe } from './redis.probe.js';
 
-/** One shared ioredis connection for the app (BullMQ opens its own in step 8). */
+/** One shared ioredis connection for the app (BullMQ opens its own in step 9). */
 @Global()
 @Module({
   providers: [
