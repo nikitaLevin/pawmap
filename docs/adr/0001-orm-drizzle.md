@@ -1,6 +1,6 @@
 # ADR 0001: Use Drizzle ORM for PostgreSQL + PostGIS
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR 0002](0002-orm-typeorm.md) (2026-10-27)
 - **Date:** 2026-10-24
 - **Deciders:** Nikita
 - **Context link:** [docs/PLAN.md §2](../PLAN.md#2-orm-decision-drizzle-vs-typeorm)

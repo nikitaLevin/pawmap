@@ -6,7 +6,13 @@ Guidance for AI assistants and contributors working in this repository.
 
 **pawmap** is a social network for dog owners. An owner turns on *walk mode* to show up on a live map, finds other owners nearby so the dogs can play, and makes friends. It is a portfolio project built to production standards: clean architecture, tests at every layer, Docker, CI/CD and continuous deployment to Fly.io.
 
-**The source of truth is [docs/PLAN.md](docs/PLAN.md)**: scope, privacy rules, architecture, DB schema, API and WebSocket contracts, implementation order and testing strategy. Read the relevant section before changing anything. Architecture decisions live in [docs/adr/](docs/adr/).
+**The source of truth is [docs/PLAN.md](docs/PLAN.md)**: scope, privacy rules, architecture, DB schema, GraphQL/REST/WebSocket contracts, implementation order, and testing & CI. Read the relevant section before changing anything. Architecture decisions live in [docs/adr/](docs/adr/):
+
+| ADR | Decision | Status |
+|---|---|---|
+| 0001 | Drizzle | Superseded by 0002 |
+| 0002 | TypeORM | Accepted |
+| 0003 | Next.js App Router PWA | Accepted |
 
 MVP features: auth (with email verification and password reset), owner and dog profiles, friend requests (also from map markers), walk mode with a live map, 1:1 messages between friends, block and report, a minimal admin API for reports, GDPR export and account deletion.
 
@@ -18,39 +24,44 @@ MVP features: auth (with email verification and password reset), owner and dog p
   - Clients see distance buckets, never exact distances.
   - Every change near walk mode needs the privacy tests to pass.
 - **Verified email gates every social feature (PLAN §1.5).**
-  - New controllers and socket handlers get `@RequireVerifiedEmail()` unless they deal only with the user's own profile or dogs, or with GDPR rights.
+  - Every new **REST route, GraphQL query or mutation, and Socket.IO handler** gets `@RequireVerifiedEmail()`, unless it only touches the user's own profile or dogs, or GDPR rights.
   - Exceptions go in `apps/api/src/common/auth/verification-exempt.ts`.
-  - The coverage test fails otherwise. Do not weaken that test.
+  - The coverage test (PLAN §10.3) fails otherwise. Do not weaken that test.
+  - Field resolvers on `Me` and `Dog` must not expose other users' data.
 - **Blocks apply everywhere, in both directions.** Use `RelationshipPolicy`; never re-implement block or friendship checks.
 - **Admin routes** use `@Roles('admin')`, which reads the role from the DB and returns 404 to non-admins. There is no API that grants roles.
 - **Photos** go through the sharp pipeline, which re-encodes them and strips EXIF.
+- **Entities never leave the persistence layer.** GraphQL models and REST DTOs are separate classes.
 
 ## Stack
 
 | Layer | Choice |
 |---|---|
-| Monorepo | pnpm workspaces: `apps/api`, `apps/web`, `packages/shared` |
-| Backend | NestJS, Drizzle ORM ([ADR 0001](docs/adr/0001-orm-drizzle.md)), PostgreSQL 17 + PostGIS, Redis (GEO, TTL keys, pub/sub), Socket.IO with the Redis adapter |
-| Contracts | zod schemas, socket event maps and constants in `packages/shared`, used by both API and web |
-| Frontend | React 19 + TypeScript + Vite PWA, React Router, TanStack Query, react-hook-form, Tailwind, MapLibre GL with OpenFreeMap (OSM) tiles |
-| Email | `MailerPort`: Mailpit locally, Resend in production |
-| Storage | S3-compatible: MinIO locally, Tigris in production |
-| Tests | Vitest (+ `unplugin-swc` for Nest), Testcontainers, supertest, React Testing Library + MSW, Playwright |
-| Infra | Docker Compose (local), GitHub Actions CI, Fly.io CD (`pawmap-web` nginx serves the app and proxies to `pawmap-api`) |
+| Monorepo | **Turborepo + pnpm workspaces**: `apps/web`, `apps/api`, `apps/notifications`, `packages/shared-types` |
+| Web | **Next.js App Router** (TypeScript) PWA with **Serwist**. Apollo Client + graphql-codegen, react-hook-form + zod, Tailwind. MapLibre GL is client-only (`next/dynamic`, `ssr: false`) with OpenFreeMap tiles. Next.js rewrites proxy `/graphql` and `/api/v1/*` to the API. |
+| API | **NestJS + TypeORM** (PostgreSQL 17 + PostGIS) + **JWT** (passport-jwt, rotating refresh cookie). **GraphQL code-first (Apollo)** is the main client API. **REST + Swagger** only for auth, uploads, health, GDPR export and admin. **Socket.IO** (Redis adapter) for walk positions and pushes. |
+| Worker | `apps/notifications`: a NestJS application context consuming **BullMQ** jobs from Redis; sends email through `MailerPort` (Mailpit locally, Resend in production). Web Push comes later. |
+| Shared | `packages/shared-types`: zod schemas, constants, enums, Socket.IO event maps, BullMQ job names and payload schemas |
+| Data stores | PostgreSQL + PostGIS; Redis (GEO, TTL keys, pub/sub, BullMQ; `noeviction`); S3-compatible storage (MinIO locally, Tigris in production) |
+| Tests | Vitest (+ `unplugin-swc` for Nest), Testcontainers, supertest (REST and `/graphql`), socket.io-client, React Testing Library + MSW (REST and GraphQL handlers), Playwright |
+| Infra | Docker Compose (local), GitHub Actions CI, Fly.io CD (`pawmap-web`, `pawmap-api`, `pawmap-notifications`, `pawmap-redis`) |
 
-## Conventions (PLAN §3.4)
+## Conventions (PLAN §3.5)
 
 | Category | Convention |
 |---|---|
-| Naming | Files are `kebab-case.ts` with a Nest role suffix (`friends.service.ts`, `friends.repository.ts`). Types and classes are `PascalCase`; constants are `SCREAMING_SNAKE`. DB columns are `snake_case`, mapped to `camelCase` in Drizzle. |
-| Errors | Services throw domain errors (`NotFoundError`, `ForbiddenError`, `ConflictError`, `RateLimitedError`). The global filter maps them to HTTP status and the envelope `error: { code, message }`. Never leak internals. |
-| Responses | Every REST response is `{ success, data, error, meta }`. `meta` carries cursor pagination. |
-| Logging | `nestjs-pino`, JSON, with a request ID. Redact `password`, `authorization`, `cookie`, `*.lat`, `*.lng`, `*.latitude`, `*.longitude`. No `console.log`. |
-| Data access | Only repositories touch Drizzle. Pass transactions explicitly with `db.transaction()`. Business logic never imports Drizzle. |
-| Immutability | DTOs and domain objects are `readonly`. Return new objects; don't mutate. |
-| Writes vs pushes | State changes go over REST. The socket carries server pushes plus the `walk:position` heartbeat only. |
-| Tests | Unit tests are `*.spec.ts`, next to the code. Integration tests are `apps/api/test/**/*.int-spec.ts`. E2E tests are `apps/web/e2e/*.spec.ts`. Use Arrange-Act-Assert and behaviour-describing names. TDD: write the test first. |
-| Commits | Conventional Commits (`feat:`, `fix:`, `chore:`, `test:`, `docs:`, `ci:`, `refactor:`, `perf:`). One implementation step from PLAN §9 is one commit. |
+| Naming | Files are `kebab-case.ts` with a role suffix: `*.entity.ts` (TypeORM), `*.model.ts` (GraphQL type), `*.input.ts`, `*.resolver.ts`, `*.controller.ts`, `*.service.ts`, `*.repository.ts`, `*.processor.ts`. Types and classes are `PascalCase`; constants are `SCREAMING_SNAKE`. DB columns are `snake_case` (`SnakeNamingStrategy`); properties are `camelCase`. GraphQL operations are `camelCase` verbs. |
+| Errors | Services throw domain errors (`NotFoundError`, `ForbiddenError`, `ConflictError`, `RateLimitedError`, …). REST maps them to HTTP status and the envelope `error: { code, message }`. GraphQL maps them to `extensions.code` (`NOT_FOUND`, `EMAIL_NOT_VERIFIED`, …). Never leak internals. |
+| Responses | REST: `{ success, data, error, meta }`. GraphQL: standard `{ data, errors }`. Lists use cursor connections `{ items, nextCursor }`. |
+| Validation | Zod schemas from `shared-types` are the single source of input rules: `ZodValidationPipe` on GraphQL args, `nestjs-zod` for REST DTOs and Swagger, `zodResolver` in web forms. |
+| GraphQL | Code-first. `schema.gql` is committed and drift-checked. Every relation field uses a per-request DataLoader. Depth and complexity limits stay on. No GraphQL subscriptions (Socket.IO handles realtime). |
+| Logging | `nestjs-pino`, JSON, with a request ID (job ID in the worker). Redact `password`, `authorization`, `cookie`, `token`, `*.lat`, `*.lng`, `*.latitude`, `*.longitude`, and job payloads. No `console.log`. |
+| Data access | Only repositories inject TypeORM `Repository<T>` or `DataSource`. Use `dataSource.transaction(manager => …)` and pass the `EntityManager` down explicitly. `synchronize: false` always; schema changes only via reviewed migrations. Raw query results are mapped to explicit types (no `any`). |
+| Immutability | DTOs, models and domain objects are `readonly`. Return new objects; don't mutate. |
+| Writes vs pushes | State changes go through GraphQL mutations or REST. The socket carries server pushes plus the `walk:position` heartbeat only. |
+| Web | `(public)` routes are Server Components. The `(app)` area is client-rendered (the access token lives in memory only). Browser-only code stays behind `'use client'` and `next/dynamic`. |
+| Tests | Unit tests are `*.spec.ts`, next to the code. Integration tests are `apps/*/test/**/*.int-spec.ts`. E2E tests are `apps/web/e2e/*.spec.ts`. Use Arrange-Act-Assert and behaviour-describing names. TDD: write the test first. Full strategy in PLAN §10. |
+| Commits | Conventional Commits with an app scope (`feat(api):`, `feat(web):`, `feat(notifications):`, `chore:`, `ci:`, `docs:`, `test:`, `refactor:`, `perf:`). One implementation step from PLAN §9 is one commit. |
 | Language | All code, comments and docs are in English. |
 
 ## Running things
@@ -63,26 +74,32 @@ pnpm install
 # Local infrastructure: Postgres+PostGIS, Redis, MinIO, Mailpit
 docker compose -f docker/compose.yml up -d
 #   Mailpit inbox: http://localhost:8025   MinIO console: http://localhost:9001
+#   Whole stack in containers: docker compose -f docker/compose.yml --profile full up -d
 
-pnpm dev                          # api + web in watch mode
-pnpm --filter api db:generate     # drizzle-kit: generate a migration from schema changes
-pnpm --filter api db:migrate      # apply migrations
-pnpm --filter api seed:admin      # idempotent admin seed (ADMIN_EMAIL / ADMIN_PASSWORD)
-pnpm --filter api seed:demo       # pre-verified demo accounts
+pnpm turbo dev                         # web (Next.js), api and notifications in watch mode
+#   GraphQL sandbox: http://localhost:3001/graphql   Swagger: http://localhost:3001/api/docs
 
-pnpm lint && pnpm typecheck
-pnpm test                         # unit tests, all packages
-pnpm test:int                     # API integration tests (Testcontainers; needs Docker)
-pnpm test:e2e                     # Playwright against `docker compose --profile full`
-pnpm test:coverage                # gate: 80% api/shared, 70% web
+pnpm --filter api db:generate -- Name  # TypeORM: generate a migration from entity changes (review it!)
+pnpm --filter api db:migrate           # apply migrations
+pnpm --filter api db:check             # fail if entities changed without a migration
+pnpm --filter api seed:admin           # idempotent admin seed (ADMIN_EMAIL / ADMIN_PASSWORD)
+pnpm --filter api seed:demo            # pre-verified demo accounts
+pnpm turbo codegen                     # regenerate web GraphQL types from apps/api/src/schema.gql
+
+pnpm turbo lint typecheck
+pnpm turbo test                        # unit tests, all packages
+pnpm turbo test:int                    # integration tests for api + notifications (Testcontainers; needs Docker)
+pnpm turbo test:e2e                    # Playwright against `docker compose --profile full`
+pnpm turbo test -- --coverage          # gates: 80% api/notifications/shared-types, 70% web
 ```
 
-Copy `.env.example` to `.env` for local configuration. Env is validated with zod at boot, and the app refuses to start if something is missing.
+Each app has its own `.env.example`; copy it to `.env`. Env is validated with zod at boot, and the app refuses to start if something is missing.
 
 ## Workflow
 
-1. Find the current step in PLAN §9. Each step is sized for one session and ends with a green CI run and a single commit.
+1. Find the current step in PLAN §9. Phase A (steps 1–9) builds the foundations with TypeORM, JWT and GraphQL; Phase B adds features. Each step is sized for one session and ends with a green CI run and a single commit.
 2. Write tests first, then the implementation, then refactor.
 3. Keep functions under about 50 lines and files under about 800 lines, and organise by feature.
-4. Before committing, run lint, typecheck and tests. Merges to `main` deploy to production automatically (from step 3 on).
-5. If an implementation choice departs from the plan, update `docs/PLAN.md` (or add an ADR) in the same commit.
+4. Before committing, run lint, typecheck and tests. If the GraphQL schema or entities changed, also commit the updated `schema.gql`, codegen output and migration (CI checks for drift).
+5. Merges to `main` deploy to production automatically (from step 3 on), in the order api → notifications → web. Keep migrations backward-compatible.
+6. If an implementation choice departs from the plan, update `docs/PLAN.md` (or add an ADR) in the same commit.

@@ -3,9 +3,20 @@
 > A social network for dog owners. Turn on walk mode and you can find other owners nearby, so the dogs can play and the owners can make friends.
 > This is a portfolio project, so it is built to production standards: clean architecture, tests at every layer, Docker, CI/CD, and a live deployment from early on.
 
-Status: **approved (rev. 3)** · Last updated: 2026-10-24
-Rev. 2 adds email verification, password reset, an admin role for report moderation, and Web Push on the roadmap.
-Rev. 3 makes every social feature require a verified email, enforced by a single `@RequireVerifiedEmail()` guard with a coverage test, and adds pre-verified demo accounts.
+Status: **approved (rev. 4)** · Last updated: 2026-10-27
+
+Revision history:
+- Rev. 2 adds email verification, password reset, an admin role for report moderation, and Web Push on the roadmap.
+- Rev. 3 makes every social feature require a verified email, enforced by a single `@RequireVerifiedEmail()` guard with a coverage test, and adds pre-verified demo accounts.
+- Rev. 4 changes the stack:
+  - Next.js App Router PWA ([ADR 0003](adr/0003-frontend-nextjs.md)).
+  - Turborepo with a BullMQ notifications worker.
+  - TypeORM ([ADR 0002](adr/0002-orm-typeorm.md) supersedes ADR 0001).
+  - GraphQL (code-first, Apollo) as the main client API, with REST + Swagger for auth, uploads, health, GDPR export and admin.
+  - A dedicated Testing & CI section.
+  - A foundations-first implementation order covering TypeORM, JWT and GraphQL in weeks 1–2.
+
+  Requirements, privacy rules, the verified-email rule and demo accounts are unchanged.
 
 ---
 
@@ -16,9 +27,9 @@ Rev. 3 makes every social feature require a verified email, enforced by a single
 | Area | Requirement |
 |---|---|
 | Auth | Email + password. Short-lived access JWT plus a rotating refresh token in an httpOnly cookie. **Email verification** with a link that expires after 24 h. **Password reset** with a 30-minute, single-use emailed token. A successful reset revokes every session. **Unverified accounts can only manage their own profile and dogs.** Every social feature requires a verified email (see §1.5). |
-| Email | `MailerPort` interface with two adapters: SMTP to **Mailpit** locally (Docker Compose, web inbox on :8025) and **Resend** in production. |
-| Admin | Minimal `admin` role. Protected API-only endpoints to list reports and change their status. There is no admin UI and no API that grants roles. One admin is seeded from env. |
-| Demo accounts | Seeded, **pre-verified** demo owners with dogs, friendships and a conversation, so recruiters can try the live app without receiving any email. Their credentials are listed in the README. Shared accounts are protected from takeover and reset nightly (§5, step 20). |
+| Email | Sent asynchronously by the `apps/notifications` worker from a BullMQ queue. `MailerPort` has two adapters: SMTP to **Mailpit** locally (Docker Compose, web inbox on :8025) and **Resend** in production. |
+| Admin | Minimal `admin` role. Protected REST endpoints (documented in Swagger) to list reports and change their status. There is no admin UI and no API that grants roles. One admin is seeded from env. |
+| Demo accounts | Seeded, **pre-verified** demo owners with dogs, friendships and a conversation, so recruiters can try the live app without receiving any email. Their credentials are listed in the README. Shared accounts are protected from takeover and reset nightly (§5.3, step 22). |
 | Owner profile | Display name, avatar, bio, interests chosen from a fixed list. |
 | Dog profiles | Several per owner. Fields: name, photo, breed, birth date (shown as age), size, temperament tags, how well the dog gets on with other dogs. |
 | Friends | Send, accept, decline and cancel requests; unfriend. Requests can be sent **straight from a map marker**, with an optional intro note of up to 140 characters ("My corgi wants to play, we're at the park entrance"). |
@@ -27,7 +38,7 @@ Rev. 3 makes every social feature require a verified email, enforced by a single
 | Safety | Block a user (hides both people from each other everywhere and removes the friendship). Report a user. |
 | Photos | Avatar and dog photos, re-encoded on the server with all metadata stripped. |
 | GDPR | Export all of my data as JSON. Delete my account, which hard-deletes everything that refers to it. |
-| Delivery | Docker Compose for local dev. GitHub Actions CI. **CD to Fly.io, starting from step 3**, so every feature goes to production as soon as it is done. |
+| Delivery | Turborepo monorepo. Docker Compose for local dev. GitHub Actions CI. **CD to Fly.io, starting from step 3**, so every feature goes to production as soon as it is done. |
 
 ### 1.2 Location privacy rules (non-negotiable)
 
@@ -41,7 +52,7 @@ Rev. 3 makes every social feature require a verified email, enforced by a single
 8. **Staleness.** A position older than 3 minutes is hidden. This covers a phone that was backgrounded or lost signal.
 9. **No EXIF leaks.** Uploaded photos are re-encoded with `sharp`, which removes GPS EXIF data from dog photos.
 
-### 1.3 Shared constants (`packages/shared/src/constants.ts`)
+### 1.3 Shared constants (`packages/shared-types/src/constants.ts`)
 
 ```ts
 export const WALK_DURATIONS_MIN = [30, 60, 120] as const;
@@ -59,46 +70,58 @@ export const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 export const EMAIL_VERIFICATION_TTL_H = 24;
 export const PASSWORD_RESET_TTL_MIN = 30;
 export const EMAIL_RESEND_COOLDOWN_S = 60;
+export const GRAPHQL_MAX_DEPTH = 7;
+export const GRAPHQL_MAX_COMPLEXITY = 500;
 ```
 
 ### 1.4 Codebase patterns
 
-The repository is empty: no commits and no code yet. There are no existing patterns to follow. This plan sets the conventions, listed in §3.4.
+The repository holds only docs so far: the plan, ADRs and `CLAUDE.md`. There is no code, so there are no existing patterns to follow. This plan sets the conventions, listed in §3.5.
 
 ### 1.5 What unverified accounts can do
 
 An unverified user can log in, but can only work on their own account. Everything that involves another person requires a verified email.
 
-| Allowed while unverified | Requires a verified email (`403 EMAIL_NOT_VERIFIED`) |
+| Allowed while unverified | Requires a verified email (`EMAIL_NOT_VERIFIED`) |
 |---|---|
-| `/auth/*` (including verify and resend), `/health*` | Walk mode in any visibility: `/walk*`, `/me/location-consent`, socket `walk:position` |
-| Own profile: `GET/PATCH /me`, `PUT/DELETE /me/avatar` | Friends: `/friends*`, `/friend-requests*` |
-| Own dogs: `/me/dogs`, `/dogs*` | Messages: `/conversations*`, socket `typing` |
-| GDPR rights: `GET /me/export`, `DELETE /me` (legal rights, never gated) | Other people's profiles: `GET /users/:id` |
-| | Safety: `/blocks*`, `/reports` |
-| | Admin: `/admin/*` (the seeded admin is verified) |
+| REST `/auth/*` (including verify and resend), `/health*` | Walk mode in any visibility: GraphQL `walkSession`, `startWalk`, `updateWalk`, `stopWalk`, `giveLocationConsent`; socket `walk:position` |
+| Own profile: GraphQL `me`, `updateMe`; REST `PUT/DELETE /me/avatar` | Friends: `friends`, `friendRequests`, `sendFriendRequest`, `acceptFriendRequest`, `declineFriendRequest`, `cancelFriendRequest`, `removeFriend` |
+| Own dogs: GraphQL `myDogs`, `createDog`, `updateDog`, `deleteDog`; REST `PUT/DELETE /dogs/:id/photo` | Messages: `conversations`, `messages`, `openConversation`, `sendMessage`, `markConversationRead`; socket `typing` |
+| GDPR rights: REST `GET /me/export`, GraphQL `deleteAccount` (legal rights, never gated) | Other people's profiles: GraphQL `user(id)` |
+| | Safety: `blockedUsers`, `blockUser`, `unblockUser`, `reportUser` |
+| | Admin: REST `/admin/*` (the seeded admin is verified) |
 
-The rule works in both directions: **unverified users are invisible to others.** `GET /users/:id` returns 404 for an unverified target, and friend requests to an unverified user return 404. An unverified user never appears on the map, because they cannot walk.
+The rule works in both directions: **unverified users are invisible to others.** `user(id)` returns `null` for an unverified target, and `sendFriendRequest` to an unverified user fails with `NOT_FOUND`. An unverified user never appears on the map, because they cannot walk.
 
-**Enforcement.** One decorator, `@RequireVerifiedEmail()`, is applied to HTTP controllers (usually at class level) and to individual `@SubscribeMessage` handlers. It is **checked by a test that fails** when a route that is not on the allowlist lacks it (§10).
+**Enforcement.** One decorator, `@RequireVerifiedEmail()`, works in all three transports:
+- HTTP controllers
+- **GraphQL resolvers** (class or method level)
+- Socket.IO `@SubscribeMessage` handlers
+
+It is **checked by a test that fails** when an operation that is not on the allowlist lacks it (§10.3).
 
 ---
 
-## 2. ORM decision: Drizzle vs TypeORM
+## 2. Technology decisions
 
-| Criterion | TypeORM | Drizzle |
+| Decision | Choice | Record |
 |---|---|---|
-| PostGIS column types | `geometry` / `geography` column types with GeoJSON mapping and `spatial: true` indexes. | Built-in `geometry()` column (`point`, `xy` or tuple mode, SRID). `geography` needs a ~10-line `customType`. |
-| Spatial queries | `ST_*` functions go through the QueryBuilder as raw strings, and the results are typed `any`. | Typed `sql<T>` template literals mix freely with the query builder, and parameters are safe by construction. |
-| Type safety | Decorator entities. Relations and `select` results are only loosely typed. | Schema is plain TS and result types are inferred end to end, including partial selects and joins. |
-| Migrations | Auto-generation is known for noisy or incorrect diffs, especially with extensions. | `drizzle-kit generate` produces readable SQL. `extensionsFilters: ['postgis']` keeps PostGIS system tables out of the diff. |
-| NestJS fit | Official `@nestjs/typeorm` module. | No official module, but it is a single provider (`DRIZZLE` token) of about 20 lines. |
-| Testing | Needs DataSource bootstrapping and has metadata quirks. | It is just a client, which is easy to point at a Testcontainers DB. |
-| Runtime overhead | Heavier, with reflection metadata and entity hydration. | Thin SQL builder. |
+| ORM | **TypeORM** with `@nestjs/typeorm`. It supersedes the earlier Drizzle decision. | [ADR 0002](adr/0002-orm-typeorm.md) (supersedes [ADR 0001](adr/0001-orm-drizzle.md)) |
+| Frontend framework | **Next.js App Router** (TypeScript) as a PWA with Serwist. It replaces React + Vite. | [ADR 0003](adr/0003-frontend-nextjs.md) |
+| Client API | **GraphQL** (code-first, Apollo, `@nestjs/graphql`) is the main client API. **REST + Swagger** is used only where GraphQL is a poor fit: auth (the refresh cookie), multipart uploads, health, the GDPR export download and admin. **Socket.IO** carries live walk positions and server pushes. | §3.1 |
+| Async work | **BullMQ** on Redis. The API produces jobs; `apps/notifications` (a NestJS worker) consumes them. It handles emails now and Web Push later. | §3.3 |
+| Monorepo | **Turborepo + pnpm workspaces.** | §3.4 |
 
-**Recommendation: Drizzle.** It gives better type inference, migrations you can trust with PostGIS, and spatial queries that stay typed. Those are the qualities a reviewer looks for in a portfolio repo. The cost is a small custom Nest provider and one `customType` for `geography`. The decision is recorded as an ADR in `docs/adr/0001-orm-drizzle.md`.
+### Why each transport
 
-> Honest note: **the MVP stores no spatial data in Postgres, on purpose**. Live positions live only in Redis GEO, with a TTL (§1.2-7). PostGIS is enabled in migration `0000` and is first used in Phase 3 for vet clinics. Drizzle's PostGIS support is chosen with that phase in mind.
+- **GraphQL for the domain.** It covers profiles, dogs, friends, messaging and walk sessions. The screens need nested data (a walker's profile, their dogs and the relationship state), which GraphQL returns in one round trip, typed end to end through code generation. Code-first resolvers fit Nest's decorator style.
+- **REST where GraphQL is awkward.**
+  - The refresh token is an httpOnly cookie scoped to `/api/v1/auth`, so auth is plain HTTP.
+  - File uploads are multipart, and GraphQL multipart uploads are a known CSRF risk.
+  - Health checks are probed by Fly.
+  - The GDPR export is a file download.
+  - Admin is an internal API that is best documented and tried out in Swagger.
+- **No GraphQL subscriptions.** Socket.IO already serves the walk heartbeat, which needs per-viewer acks, and the pushes, which need a Redis adapter across instances. A second realtime channel would double the infrastructure for no gain.
 
 ---
 
@@ -108,45 +131,76 @@ The rule works in both directions: **unverified users are invisible to others.**
 
 ```mermaid
 flowchart LR
-  subgraph Client["PWA (React + Vite)"]
-    UI[Feature screens] --> RQ[TanStack Query]
+  subgraph Browser["Browser (installed PWA)"]
+    UI[Next.js client components] --> AC[Apollo Client]
+    UI --> REST_C[REST fetch client]
     UI --> SIO_C[socket.io-client]
-    UI --> MAP[MapLibre GL]
+    UI --> MAP["MapLibre GL<br/>(client-only)"]
   end
 
   subgraph Fly["Fly.io"]
-    WEB["pawmap-web<br/>nginx: static + reverse proxy"]
-    API["pawmap-api<br/>NestJS (REST + Socket.IO)"]
+    WEB["pawmap-web<br/>Next.js server: pages + rewrites"]
+    API["pawmap-api<br/>NestJS: GraphQL · REST/Swagger · Socket.IO"]
+    NOTIF["pawmap-notifications<br/>NestJS worker (BullMQ)"]
+    RD[("Redis<br/>GEO · TTL keys · pub/sub · BullMQ")]
   end
 
   PG[("PostgreSQL 17 + PostGIS")]
-  RD[("Redis<br/>GEO · TTL keys · pub/sub")]
   S3[("S3-compatible storage<br/>MinIO local / Tigris prod")]
   TILES["OpenFreeMap vector tiles<br/>(OSM data)"]
   MAIL["Email<br/>Mailpit local / Resend prod"]
 
-  RQ -- "HTTPS /api/v1" --> WEB
-  SIO_C -- "WSS /socket.io" --> WEB
-  WEB -- "private network" --> API
+  AC -- "HTTPS /graphql" --> WEB
+  REST_C -- "HTTPS /api/v1" --> WEB
+  WEB -- "rewrites over private network" --> API
+  SIO_C -- "WSS (direct, token auth)" --> API
   MAP --> TILES
   API --> PG
   API --> RD
   API --> S3
-  API --> MAIL
+  API -- "enqueue jobs" --> RD
+  RD -- "consume jobs" --> NOTIF
+  NOTIF --> MAIL
 ```
 
 **Key decisions**
 
-- **Same origin.** nginx in `pawmap-web` serves the static PWA and proxies `/api` and `/socket.io` to `pawmap-api` over Fly's private network. As a result there is no CORS, and the refresh cookie can be `SameSite=Strict; HttpOnly; Secure; Path=/api/v1/auth`.
-- **Writes over HTTP, pushes over WebSocket.** Every state change (friend request, message, walk start/stop) is a REST call, so it goes through the same validation, auth, rate limiting and error envelope. The socket only carries server pushes, plus one high-frequency client event: `walk:position`.
-- **Pull-on-heartbeat for the map.** Each `walk:position` heartbeat (every 15 s, or sooner after a large move) gets back the caller's filtered nearby list as its ack. The visibility, block and friendship filters depend on who is looking, so a per-viewer query is simpler and leaks nothing, unlike broadcasting to geo rooms. Geohash-cell rooms are a possible later optimisation, and the plan does not need them.
+- **Same origin through Next.js rewrites.** `next.config.ts` rewrites `/graphql` and `/api/v1/:path*` to the API over Fly's private network (`API_INTERNAL_URL`, e.g. `http://pawmap-api.flycast`). As a result there is no CORS for data calls, and the refresh cookie can be `SameSite=Strict; HttpOnly; Secure; Path=/api/v1/auth`. This replaces the nginx proxy from rev. 3.
+- **Socket.IO connects to the API directly** (`NEXT_PUBLIC_SOCKET_URL`), not through rewrites. WebSocket upgrades through Next.js rewrites are not something to depend on in production. The socket authenticates with the access token in the handshake, not cookies, so going cross-origin is safe. The API allows exactly one CORS origin for Socket.IO: the web origin.
+- **Writes go through GraphQL mutations or REST; pushes go over WebSocket.**
+  - Every state change passes through the same validation, auth, rate limiting and error mapping.
+  - The socket only carries server pushes, plus one high-frequency client event: `walk:position`.
+- **Pull-on-heartbeat for the map.** Each `walk:position` heartbeat (every 15 s, or sooner after a large move) gets back the caller's filtered nearby list as its ack. The visibility, block and friendship filters depend on who is looking, so a per-viewer query is simpler and leaks nothing, unlike broadcasting to geo rooms.
 - **Horizontal scaling ready.** The Socket.IO Redis adapter fans out `user:{id}` room emits across instances. Clients use `transports: ['websocket']` only, so no sticky sessions are needed.
-- **Modular monolith.** NestJS modules follow domain boundaries. Each module has controller → service → repository layers. Only repositories touch Drizzle, and services depend on repository interfaces (repository pattern), so unit tests can mock them.
-- **Contract-first DTOs.** Zod schemas in `packages/shared` are the single source of truth. The API validates with them through `nestjs-zod`, the web app reuses them in forms (`react-hook-form` + `zodResolver`), and the OpenAPI docs are generated from them.
-- **Response envelope.** Every REST response looks like `{ success, data, error, meta }`. A global interceptor and exception filter apply it; `meta` holds cursor pagination info.
-- **Email behind a port.** Services depend on `MailerPort.send(template, to, vars)`. `MAIL_DRIVER=smtp|resend` chooses the adapter at boot. Tests use an in-memory adapter that records sent mail. Templates are plain TS functions that return `{ subject, html, text }`.
-- **Verified-email gate.** `@RequireVerifiedEmail()` lives in `common/auth/require-verified-email.decorator.ts`. It is `applyDecorators(SetMetadata(REQUIRE_VERIFIED_EMAIL, true), UseGuards(VerifiedEmailGuard))`. The guard works for both HTTP and WS contexts (`context.getType()`): HTTP calls get a 403 envelope with code `EMAIL_NOT_VERIFIED`, and socket calls get the ack `{ error: { code: 'EMAIL_NOT_VERIFIED' } }`. The guard reads an `ev` (email verified) claim from the access JWT instead of hitting the DB. That is safe because a claim can only be stale in one direction: an account never goes from verified to unverified in the MVP. `POST /auth/verify-email` returns a fresh access token, so the new state applies at once. The routes that unverified users may use are listed in one file, `common/auth/verification-exempt.ts`, which the coverage test reads.
-- **Authorization.** Plain `JwtAuthGuard` for users. `@Roles('admin')` + `RolesGuard` for `/admin/*`; the guard **reads the role from the DB** on every admin request rather than trusting a JWT claim, so removing someone's admin role takes effect at once.
+- **Modular monolith + one worker.** NestJS modules follow domain boundaries. Each module has layers: resolver/controller → service → repository. Only repositories touch TypeORM, and services depend on repository interfaces, so unit tests can mock them.
+- **Entities ≠ GraphQL models.**
+  - TypeORM entities (`*.entity.ts`) never leave the persistence layer.
+  - GraphQL object types (`*.model.ts`) and REST DTOs are separate classes, mapped in services.
+  - This keeps columns like `password_hash` out of the schema by construction, and lets the DB and API evolve independently.
+- **Contract-first validation.** Zod schemas in `packages/shared-types` are the single source of truth for input rules:
+  - GraphQL args are validated with a `ZodValidationPipe` (`@Args('input', new ZodValidationPipe(createDogSchema))`).
+  - REST DTOs use `nestjs-zod`, which also feeds Swagger.
+  - The web app reuses the same schemas in forms (`react-hook-form` + `zodResolver`).
+  - GraphQL *types* for the web are generated from the committed `schema.gql` with `graphql-codegen` (client preset).
+- **Error model.**
+  - **REST** responses use the envelope `{ success, data, error, meta }`.
+  - **GraphQL** uses its standard `{ data, errors }`. Domain errors map to `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMITED`, `BAD_USER_INPUT`, `EMAIL_NOT_VERIFIED`, `DEMO_ACCOUNT`.
+  - Stack traces are stripped by `formatError` outside development.
+- **GraphQL hardening.**
+  - Depth and complexity limits (`GRAPHQL_MAX_DEPTH`, `GRAPHQL_MAX_COMPLEXITY`, via `graphql-query-complexity`).
+  - Per-request **DataLoaders** for every relation field (no N+1).
+  - `GqlThrottlerGuard` (throttler adapted to the GraphQL context).
+  - Introspection and Apollo Sandbox only outside production.
+  - CSRF prevention on (`csrfPrevention: true`).
+- **Verified-email gate.**
+  - **Where it lives:** `@RequireVerifiedEmail()` is in `common/auth/require-verified-email.decorator.ts`. It is `applyDecorators(SetMetadata(REQUIRE_VERIFIED_EMAIL, true), UseGuards(VerifiedEmailGuard))`.
+  - **Contexts:** the guard handles `http`, `graphql` and `ws` (`context.getType<GqlContextType>()`).
+    - REST gets a 403 envelope with code `EMAIL_NOT_VERIFIED`.
+    - GraphQL gets an error with `extensions.code = 'EMAIL_NOT_VERIFIED'`.
+    - Sockets get the ack `{ error: { code: 'EMAIL_NOT_VERIFIED' } }`.
+  - **No DB lookup:** the guard reads the `ev` (email verified) claim from the access JWT. A claim can only be stale in the safe direction, because an account never goes from verified to unverified in the MVP. `POST /auth/verify-email` returns a fresh access token, so the change applies at once.
+  - **Allowlist:** the operations unverified users may call are listed in one file, `common/auth/verification-exempt.ts`.
+- **Authorization.** A JWT guard for users: `JwtAuthGuard` for REST and `GqlAuthGuard` for GraphQL, both using the same passport-jwt strategy. `@Roles('admin')` + `RolesGuard` protect `/admin/*`; the guard **reads the role from the DB** on every admin request, so removing someone's admin role takes effect at once.
 
 ### 3.2 Walk mode: Redis data model
 
@@ -162,95 +216,128 @@ Members of a GEO set cannot expire individually. Two mechanisms make sure the TT
 1. **Lazy filter.** Every nearby query drops members whose `walk:session:*` key is gone, or whose `walk:seen` score is older than `POSITION_STALE_AFTER_S`.
 2. **Sweeper.** A sweeper runs every 30 s, with a Redis lock so only one instance runs it. It does `ZRANGEBYSCORE walk:expiry -inf now`, then `ZREM` from all three sets, then emits `walk:expired` to `user:{id}`.
 
-Nearby query: `GEOSEARCH walk:geo FROMMEMBER {me} BYRADIUS 2000 m WITHDIST ASC COUNT 100`. Then a single Postgres query loads the profile and dog cards, plus the friendship and block state for the candidate IDs. The service drops blocked users, `friends`-only walkers who are not friends, and stale entries, and maps distances to buckets.
+Nearby query: `GEOSEARCH walk:geo FROMMEMBER {me} BYRADIUS 2000 m WITHDIST ASC COUNT 100`. Then a single Postgres query (TypeORM query builder) loads the profile and dog cards, plus the friendship and block state for the candidate IDs. The service drops blocked users, `friends`-only walkers who are not friends, and stale entries, and maps distances to buckets.
 
 Fuzzing is a pure function, `fuzzPosition(point, offset) → point`, in `apps/api/src/modules/walk/domain/fuzz.ts`. The offset is drawn once per session with `crypto.randomInt`. The output is rounded to 5 decimal places. Unit tests cover the distance bounds, uniform bearing, stability within a session and edge cases at the poles and the antimeridian.
 
-### 3.3 Monorepo layout
+### 3.3 Notifications worker (BullMQ)
+
+- **Queue:** `notifications` on the same Redis. Job names and **zod payload schemas** live in `packages/shared-types/src/queues.ts`. The producer validates before enqueueing, and the consumer validates again before processing, so neither side trusts external data.
+- **Jobs (MVP):**
+  - `email.verify`: `{ userId, email, displayName, verifyUrl }`
+  - `email.password-reset`: `{ userId, email, resetUrl }`
+  - `email.password-changed`: `{ userId, email }`
+- **Producer:** `NotificationsQueue` in `apps/api/src/infra/queue/`. Each job uses `jobId = "<name>:<emailTokenId>"`, so a retried HTTP request never sends two emails. `forgot-password` enqueues and returns 202 straight away, which also keeps response time the same whether or not the account exists.
+- **Consumer:** `apps/notifications` is a NestJS application context with no HTTP API, apart from a tiny `/health` for Fly checks. It runs `@nestjs/bullmq` processors and owns `MailerPort` (SMTP for Mailpit, Resend, and in-memory for tests) and the email templates.
+- **Reliability:**
+  - `attempts: 5` with exponential backoff.
+  - `removeOnComplete: true`, and failed jobs are kept 7 days for inspection.
+  - Failures are logged with the job ID, never the payload.
+  - Redis runs with `maxmemory-policy noeviction`, as BullMQ requires.
+- **Secrets in jobs:** verification and reset links contain a raw single-use token. They exist briefly in Redis on the private network. Mitigations: `removeOnComplete`, short token TTLs, and payload redaction in logs.
+- **Web Push (post-MVP)** adds `push.*` jobs to the same worker (§12).
+
+### 3.4 Monorepo layout (Turborepo + pnpm)
 
 ```
 pawmap/
 ├── apps/
-│   ├── api/
+│   ├── api/                              # NestJS: GraphQL + REST/Swagger + Socket.IO
 │   │   ├── src/
 │   │   │   ├── main.ts
 │   │   │   ├── app.module.ts
-│   │   │   ├── config/                 # zod-validated env (fail fast at boot)
-│   │   │   ├── common/                 # envelope interceptor, exception filter, guards, decorators, logger
-│   │   │   │   └── auth/               # JwtAuthGuard, @RequireVerifiedEmail + guard, verification-exempt.ts, RolesGuard
+│   │   │   ├── schema.gql                # generated by code-first; committed; drift-checked in CI
+│   │   │   ├── config/                   # zod-validated env (fail fast at boot)
+│   │   │   ├── common/
+│   │   │   │   ├── auth/                 # JWT strategy, JwtAuthGuard, GqlAuthGuard, @CurrentUser,
+│   │   │   │   │                         # @RequireVerifiedEmail + guard, verification-exempt.ts, RolesGuard
+│   │   │   │   ├── graphql/              # error formatting, complexity plugin, DataLoader factory, ZodValidationPipe
+│   │   │   │   └── http/                 # envelope interceptor, exception filter, Swagger setup
 │   │   │   ├── infra/
-│   │   │   │   ├── db/                 # drizzle provider, schema/*.ts, migrations/
-│   │   │   │   ├── redis/              # ioredis provider, lock helper
-│   │   │   │   ├── storage/            # S3 client, image pipeline (sharp)
-│   │   │   │   └── mail/               # MailerPort, smtp + resend adapters, templates
-│   │   │   └── modules/
-│   │   │       ├── health/
-│   │   │       ├── auth/               # register, login, refresh rotation, JWT strategy,
-│   │   │       │                       # email verification, password reset
-│   │   │       ├── admin/              # RolesGuard, report moderation endpoints
-│   │   │       ├── users/              # owner profile, avatar
-│   │   │       ├── dogs/
-│   │   │       ├── safety/             # blocks, reports, RelationshipPolicy
-│   │   │       ├── friends/
-│   │   │       ├── realtime/           # Socket.IO gateway, socket auth, Redis adapter, notifier
-│   │   │       ├── walk/               # domain/ (fuzz, buckets), session store, sweeper, gateway handlers
-│   │   │       ├── messaging/
-│   │   │       └── privacy/            # GDPR export + account deletion
-│   │   ├── scripts/                    # migrate.ts, seed-admin.ts, seed-demo.ts
-│   │   ├── test/                       # integration tests (Testcontainers), factories
-│   │   ├── drizzle.config.ts
+│   │   │   │   ├── db/                   # data-source.ts, typeorm config, migrations/
+│   │   │   │   ├── redis/                # ioredis provider, lock helper
+│   │   │   │   ├── queue/                # BullMQ producer (NotificationsQueue)
+│   │   │   │   └── storage/              # S3 client, image pipeline (sharp)
+│   │   │   └── modules/                  # each: *.entity.ts, *.model.ts, *.resolver.ts and/or
+│   │   │       │                         #       *.controller.ts, *.service.ts, *.repository.ts
+│   │   │       ├── health/               # REST
+│   │   │       ├── auth/                 # REST: register, login, refresh, logout, verify, reset
+│   │   │       ├── users/                # GraphQL: me, updateMe, user(id); REST: avatar upload
+│   │   │       ├── dogs/                 # GraphQL CRUD; REST: photo upload
+│   │   │       ├── safety/               # GraphQL: blocks, reports; RelationshipPolicy
+│   │   │       ├── admin/                # REST + Swagger: report moderation
+│   │   │       ├── friends/              # GraphQL
+│   │   │       ├── realtime/             # Socket.IO gateway, socket auth, Redis adapter, Notifier
+│   │   │       ├── walk/                 # GraphQL session ops; domain/ (fuzz, buckets); sweeper; WS handler
+│   │   │       ├── messaging/            # GraphQL
+│   │   │       └── privacy/              # REST export; GraphQL deleteAccount
+│   │   ├── scripts/                      # seed-admin.ts, seed-demo.ts
+│   │   ├── test/                         # integration tests (Testcontainers), factories, gql helpers
 │   │   └── Dockerfile
-│   └── web/
+│   ├── notifications/                    # NestJS worker (BullMQ consumer)
+│   │   ├── src/
+│   │   │   ├── main.ts                   # application context + /health
+│   │   │   ├── config/
+│   │   │   ├── processors/               # email.processor.ts (push.processor.ts post-MVP)
+│   │   │   └── mail/                     # MailerPort, smtp + resend + in-memory adapters, templates/
+│   │   ├── test/
+│   │   └── Dockerfile
+│   └── web/                              # Next.js App Router PWA
 │       ├── src/
-│       │   ├── app/                    # router, providers, layout, error boundary
-│       │   ├── features/
-│       │   │   ├── auth/  profile/  dogs/  friends/
-│       │   │   ├── walk/               # map, walker markers, user sheet, start-walk sheet
-│       │   │   ├── messages/  settings/
-│       │   ├── shared/                 # api client, socket client, ui kit, hooks
-│       │   └── main.tsx
-│       ├── e2e/                        # Playwright specs
-│       ├── nginx.conf
+│       │   ├── app/
+│       │   │   ├── (public)/             # landing, login, register, forgot/reset, verify-email, privacy
+│       │   │   ├── (app)/                # authenticated area: map, friends, messages, profile, dogs, settings
+│       │   │   ├── manifest.ts           # web app manifest
+│       │   │   └── sw.ts                 # Serwist service worker
+│       │   ├── features/                 # auth/ profile/ dogs/ friends/ walk/ messages/ settings/
+│       │   ├── graphql/                  # *.graphql operations + generated/ (codegen output)
+│       │   └── shared/                   # apollo client, rest client, socket provider, ui kit, hooks
+│       ├── e2e/                          # Playwright specs
+│       ├── codegen.ts
+│       ├── next.config.ts                # rewrites, headers (CSP), Serwist plugin, output: 'standalone'
 │       └── Dockerfile
 ├── packages/
-│   └── shared/
+│   └── shared-types/
 │       └── src/
-│           ├── schemas/                # zod: auth, user, dog, friend, walk, message, common
-│           ├── events.ts               # typed Socket.IO ServerToClient / ClientToServer maps
-│           ├── constants.ts            # §1.3
-│           └── enums.ts                # interests, temperaments, sizes, report reasons
+│           ├── schemas/                  # zod: auth, user, dog, friend, walk, message, admin, common
+│           ├── events.ts                 # typed Socket.IO ServerToClient / ClientToServer maps
+│           ├── queues.ts                 # BullMQ job names + zod payload schemas
+│           ├── constants.ts              # §1.3
+│           └── enums.ts                  # interests, temperaments, sizes, report reasons
 ├── docker/
-│   └── compose.yml                     # postgis, redis, minio, mailpit (+ api/web profiles)
-├── .github/workflows/
-│   ├── ci.yml
-│   └── deploy.yml
+│   └── compose.yml                       # postgis, redis, minio, mailpit (+ `full` profile: api, notifications, web)
+├── .github/workflows/                    # ci.yml, deploy.yml, demo-reset.yml
 ├── docs/
 │   ├── PLAN.md
 │   └── adr/
-├── fly.api.toml
-├── fly.web.toml
+├── fly/                                  # api.toml, notifications.toml, web.toml, redis.toml
+├── turbo.json
 ├── pnpm-workspace.yaml
 ├── tsconfig.base.json
 └── package.json
 ```
 
-### 3.4 Conventions (set by this plan)
+Turborepo tasks: `build`, `dev`, `lint`, `typecheck`, `test`, `test:int`, `test:e2e`, `codegen`. They declare the right `dependsOn` and `outputs` (for example, `web#codegen` depends on `api#build`, which writes `schema.gql`). Docker images use `turbo prune <app> --docker`, so each image contains only its own dependency graph.
+
+### 3.5 Conventions (set by this plan)
 
 | Category | Convention |
 |---|---|
-| Naming | Files are `kebab-case.ts`, with a Nest role suffix (`friends.service.ts`, `friends.repository.ts`). Types and classes are `PascalCase`; constants are `SCREAMING_SNAKE`. DB columns are `snake_case` and map to `camelCase` in Drizzle. |
-| Errors | Domain errors (`NotFoundError`, `ForbiddenError`, `ConflictError`, `RateLimitedError`) are thrown from services. The global filter maps them to HTTP status codes and envelope `error: { code, message }`. Messages never leak internals. |
-| Logging | `nestjs-pino` with JSON output and a request ID. Redacted fields: `password`, `authorization`, `cookie`, `*.lat`, `*.lng`, `*.latitude`, `*.longitude`. |
-| Data access | Repositories only. Transactions use `db.transaction()`, passed down explicitly. Business logic never imports Drizzle. |
-| Immutability | DTOs and domain objects are `readonly`. Updates return new objects. |
-| Tests | `*.spec.ts` sits next to the code (unit). `apps/api/test/**/*.int-spec.ts` holds integration tests. `apps/web/e2e/*.spec.ts` holds Playwright tests. Tests follow Arrange-Act-Assert with behaviour-describing names. |
-| Commits | Conventional Commits (`feat:`, `fix:`, `chore:`, `test:`, `docs:`, `ci:`). |
+| Naming | Files are `kebab-case.ts` with a role suffix: `*.entity.ts` (TypeORM), `*.model.ts` (GraphQL type), `*.input.ts` (GraphQL input), `*.resolver.ts`, `*.controller.ts`, `*.service.ts`, `*.repository.ts`, `*.processor.ts` (BullMQ). Types and classes are `PascalCase`; constants are `SCREAMING_SNAKE`. DB columns are `snake_case` (TypeORM `SnakeNamingStrategy`); TS properties are `camelCase`. GraphQL operations are `camelCase` verbs (`sendFriendRequest`). |
+| Errors | Services throw domain errors (`NotFoundError`, `ForbiddenError`, `ConflictError`, `RateLimitedError`, …). The REST exception filter maps them to HTTP status and the envelope `error: { code, message }`. The GraphQL `formatError` maps them to `extensions.code`. Messages never leak internals. |
+| Logging | `nestjs-pino`, JSON, with a request ID (and job ID in the worker). Redacted fields: `password`, `authorization`, `cookie`, `token`, `*.lat`, `*.lng`, `*.latitude`, `*.longitude`, and job payloads. |
+| Data access | Only repositories inject TypeORM `Repository<T>` or `DataSource`. Transactions use `dataSource.transaction(manager => …)`, and the `EntityManager` is passed down explicitly. `synchronize` is always `false`; the schema changes only through migrations. Entities never leave the persistence layer. |
+| Immutability | DTOs, GraphQL models and domain objects are `readonly`. Updates return new objects. |
+| Tests | `*.spec.ts` sits next to the code (unit). `apps/*/test/**/*.int-spec.ts` holds integration tests. `apps/web/e2e/*.spec.ts` holds Playwright tests. Tests follow Arrange-Act-Assert with behaviour-describing names. See §10. |
+| Commits | Conventional Commits (`feat:`, `fix:`, `chore:`, `test:`, `docs:`, `ci:`, `refactor:`, `perf:`), with the app as the scope (`feat(api):`, `feat(web):`, `feat(notifications):`). |
 
 ---
 
 ## 4. Database schema (PostgreSQL 17 + PostGIS)
 
-IDs are UUIDv7, generated in the app, which makes them time-sortable for cursor pagination. All timestamps are `timestamptz`. Enum-like arrays are `text[]`, validated against the shared enums. That keeps migrations simple when lists grow.
+Below is the **target DDL**. It is implemented as TypeORM entities plus generated migrations; every generated migration is reviewed by hand. A few things are not expressible as entity decorators: the `LEAST/GREATEST` partial unique index, enum arrays validated at the app layer, and the extensions. These are written as raw SQL inside migrations. `CHECK` constraints use `@Check()`.
+
+IDs are UUIDv7, assigned in the app (`uuidv7()` in the repository's `create`), which makes them time-sortable for cursor pagination. All timestamps are `timestamptz`. Enum-like arrays are `text[]` (`array: true`), validated against the shared enums.
 
 ```sql
 -- 0000_init: extensions
@@ -334,7 +421,7 @@ CREATE TABLE friend_requests (
   responded_at  timestamptz,
   CHECK (sender_id <> receiver_id)
 );
--- at most one pending request per unordered pair
+-- at most one pending request per unordered pair (raw SQL in migration)
 CREATE UNIQUE INDEX friend_requests_one_pending
   ON friend_requests (LEAST(sender_id, receiver_id), GREATEST(sender_id, receiver_id))
   WHERE status = 'pending';
@@ -405,98 +492,103 @@ CREATE INDEX ON messages (conversation_id, id DESC);
 
 `conversation_participants` is somewhat redundant next to the ordered pair. It is kept because it gives a clean place for per-user read state and makes a later move to group chats painless.
 
-Token consumption is a single atomic statement, which rules out double-use races: `UPDATE email_tokens SET used_at = now() WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now() RETURNING user_id`.
+Token consumption is a single atomic statement (TypeORM `createQueryBuilder().update()…returning()`), which rules out double-use races: `UPDATE email_tokens SET used_at = now() WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now() RETURNING user_id`.
 
 Account deletion uses `ON DELETE CASCADE` everywhere except `reports.reporter_id` and `reports.reviewed_by`, so moderation history survives with those people anonymised. Messages in shared conversations are deleted along with the account. That is the simplest GDPR-correct choice for 1:1 chats.
 
 ---
 
-## 5. REST API (`/api/v1`)
+## 5. API
 
-Auth is `Authorization: Bearer <access JWT>` (15 min), except for `/auth/*` (other than `/auth/verify-email/resend`) and `/health*`. Sections marked **🔒 verified** have `@RequireVerifiedEmail()` on the whole controller (§1.5). `/admin/*` additionally requires `role = admin`. Every response uses the envelope from §3.1.
+### 5.1 GraphQL (`/graphql`, code-first, main client API)
 
-### Health
+All operations need `Authorization: Bearer <access JWT>` (15 min). 🔒 marks `@RequireVerifiedEmail()`; unmarked operations are on the exemption list (§1.5). Lists use cursor connections, shaped as `{ items, nextCursor }`. Field resolvers that load relations (`UserProfile.dogs`, `Conversation.otherUser`, `Conversation.lastMessage`, `FriendRequest.sender`, …) go through per-request DataLoaders.
+
+```graphql
+type Query {
+  me: Me!                                                         # own profile incl. emailVerified, role
+  myDogs: [Dog!]!
+  user(id: ID!): UserProfile                                      # 🔒 null if missing, blocked either way, or unverified
+  friends(after: String, first: Int = 20): UserConnection!        # 🔒
+  friendRequests(direction: RequestDirection!): [FriendRequest!]! # 🔒 pending only
+  blockedUsers: [UserSummary!]!                                   # 🔒
+  walkSession: WalkSession                                        # 🔒 current session or null
+  conversations(after: String, first: Int = 20): ConversationConnection!                # 🔒 with lastMessage, unreadCount
+  messages(conversationId: ID!, before: ID, first: Int = 30): MessageConnection!         # 🔒 participant only
+}
+
+type Mutation {
+  updateMe(input: UpdateMeInput!): Me!                            # displayName, bio, interests
+  createDog(input: CreateDogInput!): Dog!
+  updateDog(id: ID!, input: UpdateDogInput!): Dog!                # owner only
+  deleteDog(id: ID!): Boolean!                                    # owner only; also deletes the photo object
+  deleteAccount(password: String!): Boolean!                      # GDPR; refused for demo accounts; clears the refresh cookie via context.res
+
+  giveLocationConsent: Me!                                        # 🔒
+  startWalk(input: StartWalkInput!): WalkSession!                 # 🔒 durationMin 30|60|120, visibility; requires consent
+  updateWalk(input: UpdateWalkInput!): WalkSession!               # 🔒 visibility?, extendByMin?; total ≤ 180 min
+  stopWalk: Boolean!                                              # 🔒 removes all Redis state immediately
+
+  sendFriendRequest(input: SendFriendRequestInput!): FriendRequest!  # 🔒 receiverId, note?
+  acceptFriendRequest(id: ID!): UserSummary!                      # 🔒 receiver only; transaction
+  declineFriendRequest(id: ID!): Boolean!                         # 🔒 receiver only; sender is not told
+  cancelFriendRequest(id: ID!): Boolean!                          # 🔒 sender only
+  removeFriend(userId: ID!): Boolean!                             # 🔒
+
+  blockUser(userId: ID!): Boolean!                                # 🔒 transaction: drops friendship, pending requests, conversation visibility
+  unblockUser(userId: ID!): Boolean!                              # 🔒
+  reportUser(input: ReportUserInput!): Boolean!                   # 🔒 throttled
+
+  openConversation(userId: ID!): Conversation!                    # 🔒 get-or-create; friends only
+  sendMessage(input: SendMessageInput!): Message!                 # 🔒 body, clientId; friends and not blocked
+  markConversationRead(input: MarkReadInput!): Boolean!           # 🔒 pushes message:read
+}
+```
+
+Domain rules carried over from rev. 3:
+- **`sendFriendRequest` error codes:**
+  - `NOT_FOUND`: the users are blocked either way, or the receiver is unverified.
+  - `CONFLICT`: already friends, or a request is already pending.
+  - `RATE_LIMITED`: past the daily limit, or within 7 days of a decline.
+- **Pushes:** `sendFriendRequest` pushes `friend-request:new`, `acceptFriendRequest` pushes `friend-request:accepted`, and `sendMessage` pushes `message:new`.
+- **`clientId`** lets the sender's client match its optimistic message.
+
+### 5.2 REST (`/api/v1`, documented with Swagger at `/api/docs` outside production)
+
+Every REST response uses the envelope `{ success, data, error, meta }`.
+
+**Health**
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/health` | Liveness check. |
-| GET | `/health/ready` | Pings the DB and Redis. Used by the Fly health check. |
+| GET | `/health/ready` | Pings the DB, Redis and the queue connection. Used by the Fly health check. |
 
-### Auth
+**Auth** (REST because of the httpOnly refresh cookie)
 | Method | Path | Body / Notes |
 |---|---|---|
-| POST | `/auth/register` | `{ email, password, displayName }` → access token and refresh cookie. Sends a verification email. Throttled. |
+| POST | `/auth/register` | `{ email, password, displayName }` → access token and refresh cookie. Enqueues `email.verify`. Throttled. |
 | POST | `/auth/login` | `{ email, password }`. Throttled per IP and per email. Errors are generic. |
 | POST | `/auth/refresh` | Cookie only. Rotates the token; if an old token is reused, the whole family is revoked. |
 | POST | `/auth/logout` | Revokes the current family and clears the cookie. |
 | POST | `/auth/verify-email` | `{ token }`. Consumes the token and sets `email_verified_at`. Returns a fresh access token with `ev: true`. Idempotent for users who are already verified. |
-| POST | `/auth/verify-email/resend` | Authenticated. Issues a new token and invalidates the previous one. 60 s cooldown, max 5 per day. |
+| POST | `/auth/verify-email/resend` | Bearer auth. Issues a new token and invalidates the previous one. 60 s cooldown, max 5 per day. |
 | POST | `/auth/password/forgot` | `{ email }`. **Always returns 202**, whether or not the account exists (no account enumeration). Throttled per IP and per email. Demo accounts never get a reset email. |
-| POST | `/auth/password/reset` | `{ token, newPassword }`. Consumes the token, sets the new hash, **revokes every refresh token family** and disconnects the user's sockets. Sends a "your password was changed" email. |
+| POST | `/auth/password/reset` | `{ token, newPassword }`. Consumes the token, sets the new hash, **revokes every refresh token family**, disconnects the user's sockets and enqueues `email.password-changed`. Refused for demo accounts. |
 
-### Profile
+**Uploads** (REST because of multipart; ≤ 5 MB, jpeg/png/webp/heic; sharp re-encodes to WebP and strips EXIF)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/me` | Own full profile, including `emailVerified` and `role`. |
-| PATCH | `/me` | `{ displayName?, bio?, interests? }` |
-| PUT | `/me/avatar` | multipart `file` (≤ 5 MB, jpeg/png/webp/heic). Re-encoded to WebP, EXIF stripped. |
+| PUT | `/me/avatar` | Own avatar. |
 | DELETE | `/me/avatar` | |
-| POST | `/me/location-consent` | 🔒 verified. Records walk-mode consent. |
-| GET | `/users/:id` | 🔒 verified. Public profile plus dogs plus relationship state (`none / pending_out / pending_in / friends`). Returns **404** if either user has blocked the other, or if the target is unverified. |
+| PUT | `/dogs/:id/photo` | Owner only. |
+| DELETE | `/dogs/:id/photo` | Owner only. |
 
-### Dogs
+**Privacy** (REST because it is a file download)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/me/dogs` | |
-| POST | `/dogs` | `{ name, breed, birthDate?, size, temperament[], sociability }` |
-| PATCH | `/dogs/:id` | Owner only. |
-| DELETE | `/dogs/:id` | Owner only. Also deletes the photo object. |
-| PUT | `/dogs/:id/photo` | multipart, same pipeline as the avatar. |
+| GET | `/me/export` | JSON download: profile, dogs, friends, requests, blocks, reports filed, conversations and messages, plus signed photo URLs. Throttled to 1 per hour. Allowed while unverified. |
 
-### Friends — 🔒 verified
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/friends` | Cursor-paginated. |
-| DELETE | `/friends/:userId` | Unfriend. |
-| GET | `/friend-requests?direction=incoming\|outgoing` | Pending only. |
-| POST | `/friend-requests` | `{ receiverId, note? }`. Rejected if blocked or the receiver is unverified (both 404), already friends, already pending (409), past the daily limit (429), or within 7 days of a decline (429). Pushes `friend-request:new`. |
-| POST | `/friend-requests/:id/accept` | Receiver only. In one transaction it creates the friendship and updates the request. Pushes `friend-request:accepted`. |
-| POST | `/friend-requests/:id/decline` | Receiver only. The sender is **not** told about the decline. |
-| DELETE | `/friend-requests/:id` | Sender cancels. |
-
-### Safety — 🔒 verified
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/blocks` | |
-| POST | `/blocks` | `{ userId }`. In one transaction: removes the friendship and pending requests, and hides the conversation. Also drops each user from the other's walk results. |
-| DELETE | `/blocks/:userId` | |
-| POST | `/reports` | `{ userId, reason, details? }`. Throttled. |
-
-### Walk — 🔒 verified
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/walk` | Current session or `null`. |
-| POST | `/walk` | `{ durationMin: 30\|60\|120, visibility: 'everyone'\|'friends' }`. Requires consent. Creates the session and draws the fuzz offset. |
-| PATCH | `/walk` | `{ visibility?, extendByMin? }`. The total session length is capped at 180 min. |
-| DELETE | `/walk` | Stops the walk and removes all Redis state immediately. |
-
-### Messaging — 🔒 verified
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/conversations` | Sorted by `last_message_at`, with the last message and unread count. |
-| POST | `/conversations` | `{ userId }`, get or create. Friends only, else 403. |
-| GET | `/conversations/:id/messages?before=<msgId>&limit=30` | Cursor pagination, participant only. |
-| POST | `/conversations/:id/messages` | `{ body, clientId }`. Requires the users to still be friends and not blocked. `clientId` lets the client match its optimistic message. Pushes `message:new`. |
-| POST | `/conversations/:id/read` | `{ lastReadMessageId }`. Pushes `message:read` to the other user. |
-
-### Privacy (GDPR) — allowed while unverified
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/me/export` | JSON download: profile, dogs, friends, requests, blocks, reports filed, conversations and messages, plus signed photo URLs. Throttled to 1 per hour. |
-| DELETE | `/me` | `{ password }` re-auth. Steps: stop the walk and purge Redis, revoke tokens, delete storage objects, delete the user row (cascade), disconnect sockets. Demo accounts get `403 DEMO_ACCOUNT`. |
-
-**Demo account protection** (`is_demo = true`): password reset, password change and account deletion are refused. Everything else works normally, including editing profiles and dogs and chatting. All demo data is restored every night (step 20).
-
-### Admin — 🔒 verified + role `admin`, API only
+**Admin** (🔒 verified + role `admin`)
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/admin/reports?status=open\|reviewed\|dismissed&cursor=` | Cursor-paginated, newest first. Includes reporter and reported user summaries (id, display name, email), plus how many open reports the reported user has. |
@@ -505,15 +597,23 @@ Auth is `Authorization: Bearer <access JWT>` (15 min), except for `/auth/*` (oth
 
 Non-admins get **404** (not 403) on `/admin/*`, so they cannot tell the admin area exists. There is deliberately no endpoint for assigning roles. The admin is seeded by `scripts/seed-admin.ts` from `ADMIN_EMAIL` / `ADMIN_PASSWORD`. The script is idempotent: it creates the user or promotes an existing one, and marks the email verified. In production it runs once with `fly ssh console -C "node dist/scripts/seed-admin.js"`.
 
-OpenAPI is generated from the zod schemas (`@nestjs/swagger` + `nestjs-zod`) and served at `/api/docs` outside production.
+### 5.3 Demo account protection
+
+For accounts with `is_demo = true`:
+- Password reset, password change and `deleteAccount` are refused with `DEMO_ACCOUNT`.
+- Everything else works normally, including editing profiles and dogs and chatting.
+- All demo data is restored every night (step 22).
 
 ---
 
 ## 6. WebSocket events (Socket.IO)
 
-Clients connect to `/socket.io` with `transports: ['websocket']`, `auth: { token: <access JWT> }`. The server checks the JWT during the handshake and joins the socket to room `user:{id}`. When the token expires, the server emits `auth:expired` and disconnects. The client refreshes the token over REST and reconnects. Event names and payloads are typed in `packages/shared/src/events.ts` and shared by both sides.
+Clients connect **directly** to the API at `NEXT_PUBLIC_SOCKET_URL` with `transports: ['websocket']` and `auth: { token: <access JWT> }`. CORS allows only the web origin.
+- **Handshake:** the server checks the JWT and joins the socket to room `user:{id}`.
+- **Token expiry:** the server emits `auth:expired` and disconnects. The client refreshes the token over REST and reconnects.
+- **Types:** event names and payloads are typed in `packages/shared-types/src/events.ts` and shared by both sides.
 
-Every client → server handler has `@RequireVerifiedEmail()`, and the coverage test checks gateways as well as controllers. The web client only opens the socket once the user is verified, because an unverified account has no social events to receive.
+Every client → server handler has `@RequireVerifiedEmail()`, and the coverage test checks gateways as well as controllers and resolvers. The web client only opens the socket once the user is verified, because an unverified account has no social events to receive.
 
 ### Client → Server
 | Event | Payload | Ack | Notes |
@@ -526,16 +626,18 @@ Every client → server handler has `@RequireVerifiedEmail()`, and the coverage 
 |---|---|---|
 | `walk:expired` | `{ sessionId }` | The sweeper removed the session. |
 | `walk:ended` | `{ sessionId }` | The walk was stopped from another device or tab. |
-| `friend-request:new` | `FriendRequestDto` | Someone sent me a request. |
-| `friend-request:accepted` | `{ requestId, friend: UserSummary }` | My request was accepted. |
+| `friend-request:new` | `FriendRequestPayload` | Someone sent me a request. |
+| `friend-request:accepted` | `{ requestId, friend: UserSummaryPayload }` | My request was accepted. |
 | `friendship:removed` | `{ userId }` | Unfriended, or blocked (the payload does not say which). |
-| `message:new` | `MessageDto` (with `clientId` for the sender's own tabs) | New message in one of my conversations. |
+| `message:new` | `MessagePayload` (with `clientId` for the sender's own tabs) | New message in one of my conversations. |
 | `message:read` | `{ conversationId, userId, lastReadMessageId }` | The other participant read up to a message. |
 | `typing` | `{ conversationId, userId }` | |
 | `auth:expired` | — | The access token expired, so the client should refresh and reconnect. |
 
+Socket payload shapes match the corresponding GraphQL types, so the client can write them straight into the Apollo cache.
+
 ```ts
-// NearbyWalker (packages/shared)
+// NearbyWalker (packages/shared-types)
 type NearbyWalker = Readonly<{
   userId: string;
   displayName: string;
@@ -550,14 +652,43 @@ type NearbyWalker = Readonly<{
 
 ---
 
-## 7. Frontend (PWA)
+## 7. Frontend (Next.js App Router PWA)
 
-- **Stack:** React 19, Vite, TypeScript (strict), React Router, TanStack Query, react-hook-form + zod, Tailwind CSS, `vite-plugin-pwa` (installable, offline app shell; API responses are not cached), `react-map-gl/maplibre` + `maplibre-gl`.
+- **Stack:**
+  - Next.js (App Router, TypeScript strict, `output: 'standalone'`), React 19, Tailwind CSS.
+  - **Apollo Client** with `graphql-codegen` (client preset, typed documents).
+  - react-hook-form + zod (schemas from `shared-types`).
+  - **Serwist** (`@serwist/next`) for the service worker.
+  - `maplibre-gl` through `react-map-gl/maplibre`.
+- **Rendering model.** The access token lives **in memory only**, so the server has no user session to render with. As a result:
+  - `(public)` routes are Server Components: landing, login, register, forgot/reset password, verify-email, privacy notice.
+  - The `(app)` layout is a Client Component boundary that mounts `AuthProvider`, `ApolloProvider` and `SocketProvider`.
+  - Authenticated screens render on the client. This is deliberate: it keeps tokens out of server memory and avoids an SSR auth layer the MVP doesn't need.
+- **Map is client-only.** `features/walk/walk-map.tsx` is a `'use client'` component loaded with `next/dynamic(() => import(...), { ssr: false })` from a client wrapper, because MapLibre needs `window` and WebGL. Map data (markers, sheets) is plain React state that can be tested without the map.
+- **Rewrites and headers.** `next.config.ts` does three things:
+  - rewrites `/graphql` and `/api/v1/:path*` to `API_INTERNAL_URL`
+  - sets security headers (CSP: `connect-src` self + socket origin + tile origin; `img-src` self + storage origin + tiles)
+  - configures `images.remotePatterns` for the storage origin
+- **PWA.**
+  - `app/manifest.ts` (installable) and `app/sw.ts` (Serwist).
+  - The service worker precaches the app shell and serves an offline fallback page.
+  - **API and GraphQL responses are never cached** (network-only).
+  - Push handlers are added post-MVP.
 - **Tiles:** [OpenFreeMap](https://openfreemap.org) vector tiles of OSM data. No API key is needed, and it allows production use. The public `tile.openstreetmap.org` usage policy forbids heavy app traffic, so it is only a dev fallback. OSM attribution is always shown.
-- **Mobile-first screens:** Map (home), Friends, Messages, Profile/Dogs, Settings (privacy, export, delete account). Auth also includes Forgot password, Reset password (`/reset-password?token=`) and Verify email (`/verify-email?token=`). Until the email is verified, the Map, Friends and Messages tabs show a `VerifyEmailGate` screen ("Verify your email to meet other owners") with a resend button and a hint to check the inbox. Profile, Dogs and Settings work fully. The gate is a UI convenience; the API enforces the rule. Routing reads `me.emailVerified`, and the verify screen refreshes `/me` and the access token, then sends the user to the map.
-- **Walk UX:** a "Start walk" bottom sheet (duration, visibility, short privacy explainer), a countdown chip showing time left with Extend and Stop buttons, `navigator.geolocation.watchPosition` with a 15 s heartbeat, and a stale indicator when no fix has arrived. Tapping a marker opens a user sheet with owner and dog cards and a **"Say hi"** button, which sends a friend request with an optional note.
-- **API client:** typed fetch wrapper. On a 401 it refreshes once, sharing a single in-flight refresh, then retries. The access token is held **in memory only**.
-- **Socket client:** a single `SocketProvider`. Incoming events update the TanStack Query cache (`setQueryData`) instead of keeping a separate store.
+- **Screens:**
+  - Mobile-first tabs: Map (home), Friends, Messages, Profile/Dogs, Settings (privacy, export, delete account).
+  - Auth screens: Forgot password, Reset password (`/reset-password?token=`), Verify email (`/verify-email?token=`).
+  - Until the email is verified, the Map, Friends and Messages tabs show a `VerifyEmailGate` ("Verify your email to meet other owners") with a resend button. Profile, Dogs and Settings work fully. The gate is a UI convenience; the API enforces the rule.
+- **Walk UX:**
+  - A "Start walk" bottom sheet (duration, visibility, short privacy explainer).
+  - A countdown chip with Extend and Stop buttons.
+  - `navigator.geolocation.watchPosition` with a 15 s heartbeat, and a stale indicator when no fix has arrived.
+  - Tapping a marker opens a user sheet with owner and dog cards and a **"Say hi"** button, which sends a friend request with an optional note.
+- **Data layer:**
+  - Apollo `authLink` adds the in-memory token.
+  - The `errorLink` refreshes once on `UNAUTHENTICATED`, sharing a single in-flight refresh, then retries.
+  - REST calls (auth, uploads, export) go through a small typed fetch wrapper with the same refresh logic.
+  - Socket events update the Apollo cache (`cache.modify` / `writeQuery`), so there is no separate client store.
 
 ---
 
@@ -565,20 +696,16 @@ type NearbyWalker = Readonly<{
 
 | Component | Production | Local (Docker Compose) |
 |---|---|---|
-| API | Fly app `pawmap-api`, Docker, 1+ machines, `release_command = "node dist/migrate.js"` | `api` service (profile `full`) or `pnpm dev` |
-| Web | Fly app `pawmap-web`, nginx serving static files and proxying to `pawmap-api.flycast` | Vite dev server with proxy |
-| Postgres + PostGIS | **Neon** free tier (supports PostGIS) in the same region as Fly. Fly Managed Postgres is the alternative if budget allows. | `postgis/postgis:17-3.5` |
-| Redis | Upstash Redis via `fly redis create` (supports GEO commands and pub/sub) | `redis:7-alpine` |
+| Web | Fly app `pawmap-web`: Next.js standalone server. Rewrites go to `http://pawmap-api.flycast`. | `pnpm dev` (`next dev`) or the `web` service in profile `full` |
+| API | Fly app `pawmap-api`: NestJS, 1+ machines, `release_command` runs TypeORM migrations. A public HTTPS service for the Socket.IO origin. | `pnpm dev` or the `api` service in profile `full` |
+| Notifications | Fly app `pawmap-notifications`: worker, no public services, internal `/health` check | `pnpm dev` or the `notifications` service in profile `full` |
+| Postgres + PostGIS | **Neon** free tier (supports PostGIS) in the same region. Fly Managed Postgres is the alternative. | `postgis/postgis:17-3.5` |
+| Redis | **Self-hosted `redis:7` on a Fly Machine with a volume** (`pawmap-redis`, AOF on, `noeviction`). BullMQ's blocking and polling commands are expensive on per-request-billed Redis. Upstash on a fixed-price plan is the alternative. | `redis:7-alpine` with `noeviction` |
 | Object storage | Tigris via `fly storage create` (S3 API) | `minio/minio` |
 | Email | **Resend** (HTTP API) sending from a verified domain (SPF + DKIM records) | `axllent/mailpit` (SMTP :1025, web UI :8025) |
-| Secrets | `fly secrets set` (JWT keys, DB URL, Redis URL, S3 creds, `RESEND_API_KEY`, `MAIL_FROM`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`) | `.env` (git-ignored) + `.env.example` |
+| Secrets | `fly secrets set` per app: JWT keys, `DATABASE_URL`, `REDIS_URL`, S3 creds (api); `REDIS_URL`, `RESEND_API_KEY`, `MAIL_FROM` (notifications); `API_INTERNAL_URL`, `NEXT_PUBLIC_SOCKET_URL` (web, build-time for public vars); `ADMIN_EMAIL`, `ADMIN_PASSWORD` (api) | `.env` per app (git-ignored) + `.env.example` |
 
-Render would also work. Fly is the pick because it has first-class private networking between web and API (needed for the same-origin proxy), built-in Upstash and Tigris provisioning, and WebSocket support without extra configuration.
-
-**CI/CD**
-
-- `ci.yml` runs on every PR and push. Steps: install with the pnpm cache, then `lint`, `typecheck`, `test:unit` (with coverage gate ≥ 80%), `test:int` (Testcontainers on the GitHub runner), `build`, and then `e2e` (Playwright against `docker compose --profile full`).
-- `deploy.yml` runs on push to `main` after CI passes. It runs `flyctl deploy` for the API (the migrations run as the release command), then for the web app, then a smoke test (`curl /api/v1/health/ready`). Concurrency is set to one deploy at a time. `FLY_API_TOKEN` is stored as a repo secret.
+Each Dockerfile is built from `turbo prune <app> --docker` output, with multi-stage builds and a non-root runtime user. CI/CD workflows are in §10.6.
 
 ---
 
@@ -586,59 +713,136 @@ Render would also work. Fly is the pick because it has first-class private netwo
 
 Each step fits in one focused session and ends with a green CI run and a single conventional commit. From step 3 onward, every merge to `main` deploys to production.
 
+**Phase A — Foundations (weeks 1–2).** The learning topics TypeORM, JWT and GraphQL are covered first, by building the real infrastructure and auth with them.
+
+| # | Step | Learning focus | Scope | Done when | Commit |
+|---|---|---|---|---|---|
+| 0 | **Plan** ✅ | — | This document, ADRs, `CLAUDE.md`. | Committed (`8865ac6`, rev. 4 follow-up). | `docs: …` |
+| 1 | **Turborepo scaffold** | Turborepo | pnpm workspaces + `turbo.json` pipelines. `tsconfig.base.json`, ESLint (typescript-eslint strict), Prettier. `packages/shared-types` (zod, constants). `apps/api` Nest skeleton with `/health`. `apps/notifications` Nest application-context skeleton. `apps/web` Next.js App Router skeleton. Vitest in every package (Nest apps use `unplugin-swc`). | `pnpm turbo lint typecheck test build` passes, and a cache hit appears on the second run. | `chore: scaffold turborepo with web, api, notifications and shared-types` |
+| 2 | **Local infra + TypeORM foundation + CI** | **TypeORM** (DataSource, migrations CLI, naming strategy) | `docker/compose.yml` (postgis, redis, minio, mailpit). Zod env config. `infra/db/data-source.ts` (shared by Nest and the CLI), `synchronize: false`, `SnakeNamingStrategy`, migration `0000` (extensions). Migration scripts (`db:generate`, `db:migrate`, `db:check`). Redis provider. `/health/ready`. pino with redaction. REST envelope and filter. Testcontainers harness that runs migrations. `ci.yml` (turbo lint, typecheck, unit, integration, migration drift check). | `/health/ready` is green locally; CI is green with one integration test against PostGIS. | `chore: add docker compose, TypeORM data source and CI pipeline` |
+| 3 | **First production deploy** | Fly, `turbo prune` | Dockerfiles for all three apps. `fly/*.toml`. Provision Neon, the Redis machine and Tigris. `release_command` migrations. `deploy.yml` (api → notifications → web) with smoke tests. Next.js rewrites to the API and security headers. | The public web URL renders, `/api/v1/health/ready` through the rewrite returns 200, and the worker's health check is green. | `ci: deploy web, api and notifications to Fly.io` |
+| 4 | **JWT auth — backend** | **TypeORM** entities, repositories, transactions · **JWT** (access + rotating refresh) | `User` and `RefreshToken` entities and migration (incl. `email_verified_at`, `role`, `is_demo` columns). Repositories behind interfaces. Register and login with argon2id. Access JWT (`sub`, `ev`, `iat`, `exp`) signed with an asymmetric key (EdDSA/RS256). `passport-jwt` strategy, `JwtAuthGuard`, `@CurrentUser()`. Refresh rotation with reuse detection inside a transaction. Logout. Throttler with Redis storage. Swagger for `/auth/*`. | Unit tests: token service, rotation logic. Integration tests: full auth flow; reuse ⇒ family revoked; transactional rollback on failure. | `feat(api): JWT auth with rotating refresh tokens` |
+| 5 | **Auth — frontend + E2E harness** | Next.js App Router | `(public)` and `(app)` route groups. Login and register forms (shared zod). REST client with single-flight refresh. `AuthProvider`. Protected `(app)` layout. Serwist and the manifest (app shell + offline page). Playwright setup and the first spec (register → land on home). | E2E passes in CI against the compose `full` profile. | `feat(web): auth screens, rest client and Playwright setup` |
+| 6 | **GraphQL foundation + own profile** | **GraphQL** code-first (Apollo, models, inputs, resolvers, guards, error codes) | `GraphQLModule` (Apollo driver, `autoSchemaFile: src/schema.gql`, `csrfPrevention`, sandbox outside production). `GqlAuthGuard` and GraphQL-aware `@CurrentUser`. `ZodValidationPipe`. `formatError` → `extensions.code`. Depth and complexity limits. `GqlThrottlerGuard`. `Me` model, `me` query, `updateMe` mutation. Web: Apollo Client with auth and error links, codegen, profile view and edit screens. CI: schema and codegen drift checks. | Resolver unit tests. GraphQL integration tests over HTTP (auth required, validation errors → `BAD_USER_INPUT`, depth limit rejects). Component tests with MSW GraphQL handlers. | `feat: GraphQL foundation with own profile` |
+| 7 | **GraphQL relations: dogs** | **TypeORM** relations · **GraphQL** field resolvers + DataLoader | `Dog` entity (ManyToOne `User`) and migration. `myDogs`, `createDog`, `updateDog`, `deleteDog` (owner checks). `Dog` model. DataLoader factory (`dogsByOwnerId`), ready for `UserProfile.dogs`. Shared enums (breeds, temperaments, sizes). Web: dog list, form and card components. | An integration test asserts **one** SQL query for N owners' dogs (TypeORM query counter). Ownership is tested (`FORBIDDEN`). E2E covers adding a dog. | `feat: dog profiles over GraphQL with DataLoader` |
+| 8 | **Notifications worker + email flows** | BullMQ | `shared-types/queues.ts` (job names and zod payloads). API `NotificationsQueue` producer. `EmailToken` entity and migration. `/auth/verify-email`, `resend`, `password/forgot`, `password/reset`. Reset revokes all sessions. Worker: `EmailProcessor`, `MailerPort` (SMTP for Mailpit, Resend, in-memory), templates, retries and backoff. Web: forgot, reset and verify screens. Resend domain set up in production. | Worker unit and integration tests (real Redis + BullMQ: retries, idempotent `jobId`, invalid payload rejected). API integration: double-use and expired tokens rejected, enumeration-safe responses. E2E: register → link from the **Mailpit API** → verified; forgot → reset → log in. | `feat: notifications worker with email verification and password reset` |
+| 9 | **Verified-email gate** | Nest guards across contexts | `@RequireVerifiedEmail()` + `VerifiedEmailGuard` for `http`, `graphql` and `ws`. `verification-exempt.ts` (all current operations are exempt: auth, health, `me`, `updateMe`, dogs, uploads, export, `deleteAccount`). **The coverage test** (§10.3). Web `VerifyEmailGate`. | Guard unit tests for each context; the coverage test passes and fails on purpose when a decorator is removed. | `feat(api): verified-email gate across REST, GraphQL and WebSocket` |
+
+**Phase B — Features.** Every step ships to production as soon as it is merged.
+
 | # | Step | Scope | Done when | Commit |
 |---|---|---|---|---|
-| 0 | **Plan** | This document plus ADR 0001 (Drizzle). | Plan approved. | `docs: add MVP plan and ORM ADR` |
-| 1 | **Monorepo scaffold** | pnpm workspaces, `tsconfig.base.json`, ESLint (typescript-eslint, strict) and Prettier, `packages/shared` with zod and constants, Nest skeleton with `/health`, Vite React skeleton, Vitest in every package (API uses `unplugin-swc` for decorator metadata), root scripts. | `pnpm lint typecheck test build` passes. | `chore: scaffold pnpm monorepo with api, web and shared` |
-| 2 | **Local infra + CI** | `docker/compose.yml` (postgis, redis, minio, mailpit). Zod env config (fail fast). Drizzle provider, `drizzle.config.ts`, migration `0000` (postgis, citext). Redis provider. `/health/ready`. pino logger with redaction. Envelope interceptor and exception filter. Testcontainers harness. `ci.yml`. | `/health/ready` is green locally; CI is green with one integration test. | `chore: add docker compose, db/redis infra and CI pipeline` |
-| 3 | **First production deploy** | Multi-stage Dockerfiles (API, web with nginx). `fly.api.toml`, `fly.web.toml`. Provision Neon, Upstash and Tigris. Migrate script as release command. `deploy.yml` with smoke test. Security headers (helmet) and a basic CSP. | A public URL serves the web shell and `/api/v1/health/ready` returns 200. | `ci: deploy api and web to Fly.io on main` |
-| 4 | **Auth — backend** | `users` and `refresh_tokens` schema. Register and login with argon2id. Access JWT. Refresh rotation with reuse detection. Logout. `@nestjs/throttler` with Redis storage. `JwtAuthGuard` and `@CurrentUser()`. | Unit tests (token service, rotation logic) and integration tests (full auth flow, reuse ⇒ family revoked) pass. | `feat(api): email/password auth with rotating refresh tokens` |
-| 5 | **Auth — frontend + E2E harness** | App shell, router, protected routes. API client with single-flight refresh. Login and register forms using shared zod schemas. PWA manifest and icons. Playwright setup and the first spec (register → land on home). | E2E passes in CI. | `feat(web): auth screens, api client and Playwright setup` |
-| 6 | **Email verification & password reset** | `infra/mail`: `MailerPort` with SMTP (Mailpit), Resend and in-memory adapters, plus templates (verify, reset, password changed). `email_tokens` and `users.email_verified_at` migration. Endpoints from §5. `ev` claim in the access JWT. **`@RequireVerifiedEmail()` decorator and `VerifiedEmailGuard` (HTTP and WS), `verification-exempt.ts` allowlist, and the coverage test** (§10), which from this step on fails for every new route that is not on the allowlist and lacks the decorator. Registration sends a verification email. Reset revokes every session. Web: Forgot and Reset password screens, Verify email screen, `VerifyEmailGate`. Resend domain set up in production. | Unit tests: token issue, consume and expire; enumeration-safe responses; guard allows or denies for HTTP and WS contexts. Integration tests: double-use rejected, expired token rejected, reset revokes sessions, the coverage test passes. E2E: register, open the link from the **Mailpit API**, verified. Forgot, Mailpit, reset, log in with the new password. | `feat: email verification and password reset` |
-| 7 | **Owner profile + photo pipeline** | Storage module (S3 client). Image pipeline: sharp re-encodes to WebP, max 1024 px, strips all metadata, verifies magic bytes. `/me`, `/users/:id` (🔒 verified, 404 for unverified targets), avatar endpoints. Profile view and edit screens. | A unit test shows EXIF GPS removed from a fixture photo; integration tests cover upload to MinIO, an unverified user editing their own profile (200) but viewing another user (403), and an unverified target returning 404. | `feat: owner profiles with privacy-safe avatar uploads` |
-| 8 | **Dog profiles** | `dogs` schema and CRUD. Photo endpoint. Shared enums for breeds, temperaments and sizes. Dog list, form and card components. | Ownership checks are tested (403 on someone else's dog); E2E covers adding a dog. | `feat: dog profiles with photos` |
-| 9 | **Blocks & reports** | `blocks` and `reports` schema. `RelationshipPolicy` service (`isBlockedEitherWay`, `areFriends`, `relationshipOf`), which every later module uses. Block and report endpoints. Block and report actions on the profile screen. | Policy unit tests and block side-effect integration tests pass. | `feat: user blocking and reporting` |
-| 10 | **Admin role & report moderation** *(short session)* | `users.role` migration, plus `reviewed_by` and `reviewed_at` on `reports`. `@Roles()` decorator and `RolesGuard` (role read from DB, 404 for non-admins). `/admin/reports` endpoints. Audit log events. `scripts/seed-admin.ts`, run in Compose on startup and once in production. | Integration tests: a user gets 404 on every `/admin/*` route, an admin can list, filter and paginate, a status change records `reviewed_by`, a demoted admin is refused straight away, and the seed is idempotent. | `feat(api): admin role with report moderation endpoints` |
-| 11 | **Friends — backend** | `friend_requests` and `friendships`. Every request rule from §5: one pending per pair, daily limit, decline cooldown, block checks. Accept runs in a transaction. Unfriend. | Integration tests cover every 409, 429 and 403 path, plus the concurrent-accept race (unique index). | `feat(api): friend requests with intro notes` |
-| 12 | **Realtime foundation + friends UI** | Socket.IO gateway, handshake JWT auth, Redis adapter, `user:{id}` rooms, a `Notifier` service, typed event map. Web: `SocketProvider`, Friends screen (list, incoming and outgoing requests, accept, decline), notification badge. | Integration test: two socket clients, A sends a request and B gets `friend-request:new`. | `feat: realtime gateway and friends UI` |
-| 13 | **Walk — sessions & fuzzing** | `walk` module domain code: `fuzzPosition`, distance buckets (pure and thoroughly unit-tested). Redis session store (§3.2). Consent endpoint. `GET/POST/PATCH/DELETE /walk` (🔒 verified). Expiry sweeper with Redis lock, which emits `walk:expired`. | Fuzz property tests pass; integration tests cover TTL expiry (shortened TTL in tests), confirm that stop leaves no keys behind, and check that an unverified user gets `403 EMAIL_NOT_VERIFIED` from `POST /walk`. | `feat(api): walk sessions with TTL and location fuzzing` |
-| 14 | **Walk — nearby search** | `walk:position` handler: throttle, accuracy check, fuzz, `GEOADD`. Nearby query with lazy staleness filter, visibility, block and friends filters, reciprocity, and profile/dog enrichment in one SQL query. | Integration test matrix: everyone/friends × friend/stranger/blocked × fresh/stale/expired. A log-capture test asserts the true coordinates never appear. | `feat(api): nearby walkers with privacy filters` |
-| 15 | **Walk — map UI** | MapLibre map with OpenFreeMap style and attribution. Consent screen. Start-walk sheet. Geolocation watch with heartbeat. Countdown chip with extend and stop. Walker markers with dog avatars. Handling for geolocation permission denied and errors. | Component tests (with a mocked map) pass; E2E covers starting and stopping a walk with mocked geolocation. | `feat(web): live walk map` |
-| 16 | **Walk — say hi from the map** | User sheet on marker tap (owner, dogs, distance bucket, relationship state). "Say hi" sends a friend request with an optional note. Pending and friends states shown on markers. | Two-context E2E: A and B walk nearby, B sees A's marker and sends a request with a note, and A gets the notification. | `feat(web): send friend requests from map markers` |
-| 17 | **Messaging — backend** | Conversations, participants and messages schema. Get-or-create (friends only). Send with `clientId`. Cursor pagination. Read receipts. `typing` relay. Socket pushes. | Integration tests: non-friend gets 403, unfriended mid-chat gets 403, blocked gets 404, pagination ordering, unread counts. | `feat(api): 1:1 direct messages between friends` |
-| 18 | **Messaging — frontend** | Inbox, thread view with infinite scroll upward, optimistic send matched by `clientId`, read ticks, typing indicator. "Message" button on friend profiles. | Component tests pass; two-context E2E covers sending and receiving in real time. | `feat(web): inbox and chat` |
-| 19 | **GDPR: export & delete** | `privacy` module. Export builder streams JSON. Account deletion orchestration: Redis purge, token revoke, storage cleanup, cascade delete, socket disconnect. Settings screen with confirmation dialog. Privacy notice page. | Integration test: after deletion no rows refer to the user, the walk and storage objects are gone, and the other user's conversation is gone. | `feat: GDPR data export and account deletion` |
-| 20 | **Hardening & portfolio polish** | OpenAPI docs (admin routes tagged separately). Demo seed script `scripts/seed-demo.ts`, idempotent, with a `--reset` flag. It creates **pre-verified** (`email_verified_at = now()`), `is_demo` owners with dogs, friendships, a conversation and a few open reports for the admin. Demo-account protection from §5. A scheduled `demo-reset.yml` workflow re-seeds production every night through `fly ssh console`. The README gets demo credentials and a "try it with two browsers" walkthrough for walk mode. Lighthouse PWA and a11y pass (≥ 90). Rate limit review. Dependency audit in CI. README with architecture diagram, screenshots, live link and "privacy by design" section. ADRs for walk-mode design and same-origin deploy. | CI is green, coverage is ≥ 80%, and the README is complete. | `docs: README, ADRs and demo seed` |
+| 10 | **Photo uploads + public profiles** | Storage module (S3). sharp pipeline (WebP, max 1024 px, strip metadata, magic-byte check). REST avatar and dog photo endpoints (Swagger). GraphQL `user(id)` 🔒 (null for blocked or unverified targets) with `UserProfile.dogs` through the DataLoader. Profile page for other users. | A unit test shows EXIF GPS removed. Integration tests cover upload to MinIO; an unverified user can edit their own avatar but `user(id)` gives `EMAIL_NOT_VERIFIED`; an unverified target gives `null`. | `feat: photo uploads and public profiles` |
+| 11 | **Blocks & reports** | `Block` and `Report` entities. `RelationshipPolicy` (`isBlockedEitherWay`, `areFriends`, `relationshipOf`), which every later module uses. `blockUser`, `unblockUser`, `blockedUsers`, `reportUser` 🔒. UI actions on profiles. | Policy unit tests; block side-effect integration tests. | `feat: user blocking and reporting` |
+| 12 | **Admin role & report moderation** *(short)* | `RolesGuard` (role read from DB, 404 for non-admins). REST `/admin/reports` with Swagger. Audit log. `scripts/seed-admin.ts` (verified, idempotent). | Route-table test: 404 for non-admins on every `/admin/*`; list, filter and paginate; `reviewed_by` set; a demoted admin is refused at once; the seed is idempotent. | `feat(api): admin role with report moderation endpoints` |
+| 13 | **Friends — backend** | `FriendRequest` and `Friendship` entities, plus the raw-SQL partial unique index. Every rule from §5.1. Accept in a transaction. Unfriend. DataLoaders for request senders and receivers. | Resolver unit tests. GraphQL integration covers every `CONFLICT`, `RATE_LIMITED` and `NOT_FOUND` path, plus the concurrent-accept race. | `feat(api): friend requests with intro notes` |
+| 14 | **Realtime foundation + friends UI** | Socket.IO gateway, handshake JWT auth, Redis adapter, CORS for the web origin only, `user:{id}` rooms, `Notifier`, typed event map. Web: `SocketProvider` (connects only when verified), friends screens, badge, Apollo cache updates from events. | Integration test: two socket clients, A sends a request through GraphQL, B receives `friend-request:new`. | `feat: realtime gateway and friends UI` |
+| 15 | **Walk — sessions & fuzzing** | `fuzzPosition` and distance buckets (pure). Redis session store (§3.2). `giveLocationConsent`, `walkSession`, `startWalk`, `updateWalk`, `stopWalk` 🔒. Expiry sweeper with lock, which emits `walk:expired`. | Fuzz property tests; TTL expiry (shortened TTL in tests); stop leaves no keys behind; unverified → `EMAIL_NOT_VERIFIED`. | `feat(api): walk sessions with TTL and location fuzzing` |
+| 16 | **Walk — nearby search** | `walk:position` handler 🔒: throttle, accuracy check, fuzz, `GEOADD`. Nearby query with staleness, visibility, block and friends filters, reciprocity, and enrichment in one SQL query. | Integration matrix: everyone/friends × friend/stranger/blocked × fresh/stale/expired. A log-capture test asserts the true coordinates never appear. | `feat(api): nearby walkers with privacy filters` |
+| 17 | **Walk — map UI** | Client-only MapLibre map (`next/dynamic`, `ssr: false`), OpenFreeMap style and attribution, consent screen, start-walk sheet, geolocation heartbeat, countdown chip, markers, handling for permission denied. | Component tests (with a mocked map); E2E covers start and stop with mocked geolocation. | `feat(web): live walk map` |
+| 18 | **Walk — say hi from the map** | User sheet (owner, dogs, distance bucket, relationship). "Say hi" → `sendFriendRequest` with a note. Marker states. | Two-context E2E: A and B walk nearby, B sends a request with a note, A is notified. | `feat(web): send friend requests from map markers` |
+| 19 | **Messaging — backend** | `Conversation`, `ConversationParticipant` and `Message` entities. `openConversation`, `sendMessage`, `markConversationRead`, `conversations`, `messages` 🔒 with cursors and DataLoaders. `typing` relay. Socket pushes. | Integration tests: non-friend `FORBIDDEN`, unfriended mid-chat `FORBIDDEN`, blocked `NOT_FOUND`, pagination ordering, unread counts. | `feat(api): 1:1 direct messages between friends` |
+| 20 | **Messaging — frontend** | Inbox, thread view with infinite scroll upward, optimistic send matched by `clientId`, read ticks, typing indicator. | Component tests; two-context real-time E2E. | `feat(web): inbox and chat` |
+| 21 | **GDPR: export & delete** | REST `/me/export` (streamed JSON). GraphQL `deleteAccount`: Redis purge, token revoke, storage cleanup, cascade delete, socket disconnect, cookie cleared; refused for demo accounts. Settings UI and privacy notice. | Integration test: nothing refers to the user afterwards, and the walk and storage objects are gone. | `feat: GDPR data export and account deletion` |
+| 22 | **Hardening & portfolio polish** | `scripts/seed-demo.ts` (**pre-verified**, `is_demo`, idempotent, `--reset`), demo protection, nightly `demo-reset.yml`. Swagger and GraphQL docs polish. Lighthouse PWA and a11y ≥ 90. Rate limit review. Dependency audit. README (architecture, screenshots, live link, demo credentials, "privacy by design"). ADRs for walk mode and the API transport split. | CI green; coverage gates met; README complete. | `docs: README, ADRs and demo seed` |
 
 **Dependencies:**
 - 1→2→3 come first.
 - 4 is needed by everything else, and 5 by every frontend step.
-- 6 (verified email and `@RequireVerifiedEmail`) must come before every social step: 7 (`/users/:id`), 9, 10, 11, 12, 13–18. It comes straight after auth so that the coverage test is guarding routes before the first social route exists.
-- 7 must come before 8, because 8 reuses the image pipeline.
-- 9 must come before 10, because 10 moderates the reports from 9.
-- 9 must also come before 11, 14 and 17, because they use the shared relationship rules.
-- 12 must come before 13–18, because they need the socket infrastructure.
-- 10 does not block anything, so it can move later if time is short.
+- 6 (GraphQL foundation) must come before every GraphQL step: 7, 10, 11, 13, 15, 19, 21.
+- 8 must come before 9, because the gate relies on the `ev` claim being settable through verification.
+- 9 must come before every social step (10–21), so the coverage test guards each new operation as it is added.
+- 11 must come before 12, 13, 16 and 19, because they use `RelationshipPolicy` and reports.
+- 14 must come before 15–20, because they need the socket infrastructure.
+- 12 blocks nothing, so it can move later if time is short.
 
 ---
 
-## 10. Testing strategy
+## 10. Testing & CI
 
-| Layer | Tooling | What is tested | Notes |
-|---|---|---|---|
-| Shared (`packages/shared`) | Vitest | Zod schemas accept and reject edge cases; constants stay consistent. | Fast and pure. |
-| API — unit | Vitest + `unplugin-swc` | Services with mocked repositories (friend rules, walk lifecycle, token rotation). Pure domain code (`fuzzPosition` via `fast-check` property tests, distance buckets, relationship policy). Guards and pipes. | No I/O. Target ≥ 90% on `domain/` and services. |
-| API — integration | Vitest + Testcontainers (`postgis/postgis`, `redis`, `minio`) + supertest + `socket.io-client` | Real HTTP through the Nest app: auth flows, DB constraints (unique pending index, cascades), Redis GEO queries and TTL expiry, socket handshake and event delivery, image pipeline to MinIO. Migrations run against a fresh DB. | One container set per test file worker. Tables are truncated between tests. Factories live in `test/factories`. |
-| API — privacy assertions | Integration | True coordinates are never in Redis, logs or responses. Blocked users are invisible on every endpoint. Exported data is complete. Deletion leaves nothing behind. | Treated as release-blocking tests. |
-| API — authz & email security | Integration (in-memory `MailerPort`) | Every `/admin/*` route returns 404 for non-admins (checked by a test that walks the route table). Tokens are single use, expire, and are stored only as hashes. Forgot-password responses are identical for existing and unknown emails. Reset revokes every session. | The route-table test fails if a new admin route forgets the guard. |
-| API — verified-email coverage | Integration (`verified-email-coverage.int-spec.ts`) | Boots the full `AppModule` and uses `DiscoveryService`, `MetadataScanner` and `Reflector` to list **every** controller route (method + path) and every gateway `@SubscribeMessage` handler. It asserts that each one either has the `REQUIRE_VERIFIED_EMAIL` metadata (on the handler or its class) or appears in `verification-exempt.ts`. It also asserts that the allowlist contains no social path (`/users/:id`, `/friends`, `/friend-requests`, `/walk`, `/conversations`, `/blocks`, `/reports`, `/admin`) and no stale entries. A behaviour check follows: an unverified user calls one route from each gated group and gets `403 EMAIL_NOT_VERIFIED`, and calls each exempt own-profile/dog route and succeeds. | It fails with the exact route that is missing the decorator. New routes are gated unless someone deliberately allowlists them. |
-| Web — unit/component | Vitest + React Testing Library + MSW + `@testing-library/user-event` | Forms (validation messages), API client refresh single-flight, socket event → query cache updates, walk countdown, user sheet states. | MapLibre is mocked (jsdom has no WebGL). Marker and data logic is tested separately from rendering. |
-| E2E | Playwright (Chromium + mobile WebKit viewport) | Critical flows: register → the map shows the verify gate → add a dog while unverified → verify email (link read from the Mailpit HTTP API) → the map unlocks; forgot → reset password; demo login works without any email; **two browser contexts with `setGeolocation`** walk nearby, see each other, and send and accept a friend request; real-time DM; block hides the user from the map; delete account. | Runs against the Docker Compose `full` profile in CI. Social flows start from pre-verified factory users to stay fast; only the signup spec goes through Mailpit. Traces are uploaded on failure. |
-| Smoke (prod) | `curl` in `deploy.yml` | `/health/ready` after each deploy. | Fails the workflow and leaves the previous Fly release running. |
+### 10.1 Principles
 
-Coverage gate: **80% lines/branches** for `apps/api` and `packages/shared`, and **70%** for `apps/web` (map rendering is excluded and covered by E2E). Coverage is enforced in `ci.yml`.
+- **TDD:** each step writes its tests first (red), then the code (green), then refactors.
+- **Test shape:** Arrange-Act-Assert, with names that describe behaviour.
+- **Real infrastructure in integration tests:** Testcontainers for PostGIS, Redis and MinIO. No mocked databases.
+- **Coverage gates (lines and branches)**, enforced in CI per package:
 
-Following TDD, each step writes its tests first (red), then the code (green), then refactors.
+  | Package | Gate |
+  |---|---|
+  | `apps/api` | 80% |
+  | `apps/notifications` | 80% |
+  | `packages/shared-types` | 80% |
+  | `apps/web` | 70% (map rendering excluded and covered by E2E) |
+
+### 10.2 Per app and layer
+
+| App / layer | Tooling | What is tested |
+|---|---|---|
+| **shared-types** | Vitest | Zod schemas accept and reject edge cases, including job payloads. Constants stay consistent. Socket event types compile against both apps (type tests). |
+| **api — unit** | Vitest + `unplugin-swc` | Services with mocked repositories (friend rules, walk lifecycle, token rotation, deletion orchestration). Pure domain code (`fuzzPosition` via `fast-check` property tests, distance buckets, `RelationshipPolicy`). Guards (`VerifiedEmailGuard` in each of the http, graphql and ws contexts; `RolesGuard`). Pipes and the error mapper. |
+| **api — GraphQL resolvers (unit)** | Vitest, Nest `Test.createTestingModule` | Resolvers call the right service with the authenticated user and validated input; models are mapped from domain objects (no entity leakage); field resolvers use the DataLoader. |
+| **api — GraphQL (integration)** | Vitest + Testcontainers + supertest `POST /graphql` | Real operations against the full app: auth required, `extensions.code` for every domain error, zod validation → `BAD_USER_INPUT`, depth and complexity limits reject, **DataLoader N+1 guard** (query count with TypeORM logging), cursor pagination, pushes emitted on mutations. |
+| **api — REST (integration)** | supertest | Auth flows (cookie rotation, reuse detection), uploads to MinIO (EXIF stripped), export contents, admin endpoints, envelope shape, Swagger document builds. |
+| **api — WebSocket (integration)** | `socket.io-client` | Handshake auth, `auth:expired`, `walk:position` ack filtering matrix, typing relay, Redis adapter fan-out across two app instances. |
+| **api — persistence (integration)** | Testcontainers PostGIS | Migrations run on an empty DB and are reversible. Constraints hold (partial unique pending index, checks, cascades). Atomic token consumption under concurrency. |
+| **api — privacy & security assertions** | Integration | True coordinates are never in Redis, logs or responses. Blocked and unverified users are invisible on every operation. Export is complete. Deletion leaves nothing behind. `/admin/*` returns 404 for non-admins. Tokens are stored only as hashes. Forgot-password responses are identical for existing and unknown emails. **Release-blocking.** |
+| **notifications — unit** | Vitest | `EmailProcessor` validates the payload, renders the right template and calls `MailerPort`. Templates render both HTML and text. Adapters map errors to retryable or permanent. |
+| **notifications — integration** | Testcontainers Redis + real BullMQ | The producer (API module) enqueues → the worker consumes → the in-memory mailer receives the message. Retries with backoff on transient failure. Idempotent `jobId` (no duplicate sends). Invalid payloads fail permanently without retries. No payload in logs. Graceful shutdown finishes the in-flight job. |
+| **web — unit/component** | Vitest + React Testing Library + MSW (REST **and** GraphQL handlers) | Forms and validation messages; Apollo `errorLink` single-flight refresh; REST client refresh; socket event → Apollo cache updates; `VerifyEmailGate`; walk countdown; user sheet states. Client components only; MapLibre is mocked (jsdom has no WebGL). |
+| **web — server components & routing** | Playwright | Public pages render, the `(app)` redirect when signed out, rewrites reach the API, headers and CSP are present, the service worker registers. |
+| **E2E** | Playwright (Chromium + mobile WebKit viewport) against the compose `full` profile (web + api + notifications + infra) | Register → verify gate → add a dog while unverified → verify through the **Mailpit API** (which proves the API → BullMQ → worker → SMTP path) → map unlocks. Forgot → reset. Demo login without email. **Two browser contexts with `setGeolocation`** walk nearby, see each other, send and accept a friend request. Real-time DM. Block hides the user from the map. Delete account. |
+| **Smoke (prod)** | `deploy.yml` | `/api/v1/health/ready` through the web rewrite, a GraphQL `{ __typename }` query, the worker health check. |
+
+### 10.3 Verified-email coverage test
+
+`apps/api/test/security/verified-email-coverage.int-spec.ts` boots the full `AppModule` and uses `DiscoveryService`, `MetadataScanner` and `Reflector` to list:
+
+- every **REST** route (method + path),
+- every **GraphQL** root operation (`Query.*`, `Mutation.*`) from resolver metadata, **cross-checked against the generated schema's root fields**, so no operation can escape discovery,
+- every **`@ResolveField`** on the own-data types `Me` and `Dog`, so that an exempt root operation cannot expose another person's data through a field,
+- every **Socket.IO** `@SubscribeMessage` handler.
+
+**Pass condition:** each item has `REQUIRE_VERIFIED_EMAIL` metadata (on the handler or its class), or is listed in `verification-exempt.ts` using ids like `http:GET /api/v1/health`, `gql:Query.me` or `ws:walk:position`.
+
+The test **also fails** if:
+- the allowlist contains a social operation (`user`, friends, friend requests, walk, conversations, messages, blocks, reports, `/admin`),
+- the allowlist has stale entries.
+
+**Behaviour check:** an unverified user calls one operation from each gated group and gets `EMAIL_NOT_VERIFIED` (403 on REST, `extensions.code` on GraphQL, an ack error on WS). They also call every exempt own-profile and dog operation, and those succeed.
+
+**Failure output** names the exact operation that is missing the decorator. New operations are gated unless someone deliberately allowlists them.
+
+The admin route-table test works the same way for `@Roles('admin')` on `/admin/*`.
+
+### 10.4 Contract and drift checks
+
+| Check | Fails when |
+|---|---|
+| `schema.gql` drift | Building the API changes the committed schema (forgotten commit, or an accidental breaking change in a PR diff). |
+| Codegen drift | `pnpm turbo codegen` changes `apps/web/src/graphql/generated`. |
+| Migration drift | `typeorm migration:generate --check` finds entity changes without a migration. |
+| Shared contracts | `typecheck` fails across the workspace if `shared-types` changes break a consumer (socket events, queue payloads, zod schemas). |
+| Breaking GraphQL changes (optional) | `graphql-inspector diff` against `main` reports a breaking change without a `breaking-change` label. |
+
+### 10.5 CI pipeline (`.github/workflows/ci.yml`, on every PR and push)
+
+1. **setup**: pnpm install with the store cache. Turborepo remote cache if `TURBO_TOKEN` is set, otherwise the local `.turbo` cache restored with `actions/cache`.
+2. **static**: `turbo run lint typecheck` (affected packages on PRs via `--filter=...[origin/main]`).
+3. **unit**: `turbo run test -- --coverage` with per-package gates.
+4. **integration**: `turbo run test:int` (Testcontainers on the runner) for `api` and `notifications`.
+5. **contracts**: schema, codegen and migration drift checks (§10.4).
+6. **build**: `turbo run build`, plus a Docker build of all three images from `turbo prune` output (no push), so Dockerfile breakage is caught on the PR.
+7. **e2e**: `docker compose --profile full up -d` → Playwright. Traces, screenshots and the Mailpit log are uploaded on failure.
+8. **security**: `pnpm audit --prod` (high and critical fail), plus a secret scan (gitleaks).
+
+### 10.6 CD (`deploy.yml`, push to `main` after CI passes)
+
+- Concurrency is set to one deploy at a time.
+- Order: **api** (the `release_command` runs migrations, so a failure aborts the deploy) → **notifications** → **web**.
+- Each deploy is followed by its smoke test. A failed smoke test fails the workflow; Fly keeps the previous release.
+- Migrations must be backward-compatible with the previous app version (expand → migrate → contract) because the apps deploy one after another.
+- `demo-reset.yml` runs nightly and re-seeds the demo accounts (step 22).
+- `FLY_API_TOKEN` is stored as a repo secret.
 
 ---
 
@@ -647,25 +851,56 @@ Following TDD, each step writes its tests first (red), then the code (green), th
 | Risk | Severity | Mitigation |
 |---|---|---|
 | Location de-anonymisation (trilateration, averaging) | HIGH | Session-stable fuzz offset, distance buckets, a 15 s throttle, reciprocity, and dedicated privacy tests. A home address could still be inferred if a user always starts walks at their door, so the consent screen says this plainly and suggests starting the walk once you are out of the house. |
-| Harassment via location features | HIGH | Friends-only DMs, block in the MVP, report, friend request limits and decline cooldown, `friends` visibility option. |
-| iOS PWA geolocation stops in background | MEDIUM | The staleness filter hides the marker. The UI explains that location sharing pauses while the app is closed. Native background tracking is out of scope, and that is also the more private behaviour. |
-| Socket token expiry on long sessions | MEDIUM | `auth:expired` event, then REST refresh, then reconnect, handled in `SocketProvider` and tested. |
-| Hosting cost / free tier changes (Fly, Neon, Upstash) | MEDIUM | Check pricing and PostGIS availability at step 3. The design only needs standard Postgres, Redis and S3, so providers can be swapped. Machines auto-stop when idle. |
-| Upstash pub/sub and GEO behaviour differing from OSS Redis | LOW | Verify in step 3 with a smoke script. Fly's own Redis or Redis Cloud is the fallback. |
-| Vitest + Nest decorator metadata | LOW | `unplugin-swc` is configured in step 1 and checked with a DI test. |
+| Harassment via location features | HIGH | Friends-only DMs, block, report, friend request limits and decline cooldown, `friends` visibility option, verified-email gate on all social features. |
+| Scope and learning curve (Turborepo, Next.js, TypeORM, GraphQL, BullMQ all new at once) | HIGH | Phase A builds one new technology per step on real infrastructure before any feature work. Steps stay small, each with its own tests. The plan is updated when reality differs. |
+| GraphQL abuse (deep or expensive queries, N+1) | MEDIUM | Depth and complexity limits, DataLoaders with an N+1 test, throttling, introspection off in production. Persisted queries are possible later. |
+| TypeORM typing gaps and migration drift | MEDIUM | Entities kept separate from GraphQL models and DTOs. Repositories return typed domain objects; raw query results are mapped explicitly. `migration:generate --check` in CI. Every generated migration is reviewed by hand. |
+| Next.js rendering vs in-memory tokens | MEDIUM | The authenticated area renders on the client by design; public pages are Server Components. No SSR auth layer in the MVP. |
+| WebSocket cross-origin connection | MEDIUM | Token auth in the handshake (no cookies), CORS allowlist with only the web origin, `connect-src` CSP. |
+| Redis as a single point for queue, GEO and pub/sub | MEDIUM | AOF persistence and `noeviction`. The worker retries with backoff. The walk state is ephemeral by design. A managed fixed-price Redis is the documented upgrade. |
+| iOS PWA geolocation stops in background | MEDIUM | The staleness filter hides the marker, and the UI explains that sharing pauses while the app is closed. |
+| Socket token expiry on long sessions | MEDIUM | `auth:expired` event, then REST refresh, then reconnect, tested in `SocketProvider`. |
+| Hosting cost / free tier changes (Fly, Neon) | MEDIUM | Check pricing at step 3. The design needs only standard Postgres, Redis and S3. Machines auto-stop when idle (except Redis). |
+| Email deliverability | MEDIUM | Resend with a verified domain, SPF and DKIM, plain-text bodies. Login does not require verification, and resend is available. Recruiters can use the demo accounts. |
+| Shared demo accounts abused or hijacked | MEDIUM | `is_demo` blocks password reset, password change and deletion. Nightly reset. Rate limits. Block and report. |
+| Account enumeration | MEDIUM | Generic responses, the queue keeps forgot-password response time constant, throttling. |
+| Privilege escalation to admin | MEDIUM | No API that grants roles. Role read from the DB. 404 for non-admins. Route-table test. |
+| Secrets in queue payloads (email links) | LOW | Private Redis, `removeOnComplete`, short token TTLs, payload redaction in logs. |
+| Vitest + Nest decorator metadata | LOW | `unplugin-swc` configured in step 1 and checked with a DI test. |
 | Tile provider limits | LOW | OpenFreeMap allows production use; the style URL is configurable through env. |
-| Email deliverability (verification and reset mail landing in spam) | MEDIUM | Resend with a verified sending domain, SPF and DKIM set up in step 6, plain-text alternative bodies. Verification is not needed to log in, so a lost email never locks anyone out of their account, and resend is available. A lost email does block social features, so the gate screen explains this and offers resend. Recruiters can use the pre-verified demo accounts instead. |
-| Shared demo accounts abused or hijacked | MEDIUM | `is_demo` blocks password reset, password change and deletion. Nightly reset. Normal rate limits apply. Block and report work as usual. |
-| Account enumeration through the auth endpoints | MEDIUM | Generic responses for forgot-password and login, constant-time comparisons, per-IP and per-email throttling. |
-| Privilege escalation to admin | MEDIUM | No API that grants roles. Role is read from the DB on every admin request. 404 for non-admins. A route-table test enforces the guard. Admin credentials live only in Fly secrets. |
 
-**Estimated complexity: HIGH overall (~21 sessions; step 10 is a short one).** Rough split: infra/CI/deploy 14%, auth with email flows and profiles 25%, friends, safety and admin 16%, walk mode 22%, messaging 13%, GDPR and polish 10%.
+**Estimated complexity: HIGH overall (~23 sessions).**
+
+| Area | Share |
+|---|---|
+| Phase A (foundations: monorepo, infra, deploy, JWT, Next.js auth, GraphQL, worker, gate) | 40% |
+| Social graph and safety | 15% |
+| Walk mode | 22% |
+| Messaging | 13% |
+| GDPR and polish | 10% |
 
 ---
 
 ## 12. Roadmap after the MVP (short)
 
-- **Web Push notifications (first item after the MVP).** Covers friend requests (new and accepted) and new messages. The VAPID key pair lives in secrets. `push_subscriptions` table (user_id, endpoint, p256dh, auth, created_at), cascaded on account deletion. The `web-push` library sends from a `PushNotifier` that sits next to the socket `Notifier`. A push goes out **only when the user has no live socket**, which is checked through Redis presence. Expired subscriptions (HTTP 404/410) are pruned. The service worker switches to `vite-plugin-pwa` `injectManifest` mode with `push` and `notificationclick` handlers that deep-link into the app. Settings get per-type toggles. Message pushes show only "New message from {name}", never the message body. iOS requires the PWA to be installed to the Home Screen (16.4+), and the UI says so.
-- **Phase 2 — Q&A forum.** `questions`, `answers`, `votes` (unique per user and target, ±1), `tags` (food, toys, health, training, …). Postgres full-text search (`tsvector`). Accepted answer. Sort by votes or newest. Moderation reuses `reports`.
-- **Phase 3 — Vet clinics.** Import from OSM through the Overpass API (`amenity=veterinary`) as a scheduled job, idempotent upsert keyed by `osm_id`. A `clinics` table with `geography(Point,4326)` and a GiST index, queried with `ST_DWithin` and `ST_Distance`. This is where Drizzle's PostGIS support is used. Reviews (1–5 stars plus text, one per user per clinic) and a materialised average rating. Clinic layer on the existing map.
-- **Phase 4 (optional) — Dog-sitting listings.** Listings (offer or request, dates, price range, area as a coarse geohash rather than an address), applications, DM handoff, and reviews after completion.
+- **Web Push notifications (first item after the MVP).**
+  - **Scope:** friend requests (new and accepted) and new messages.
+  - **Data:** a `PushSubscription` entity (user_id, endpoint, p256dh, auth, created_at), cascaded on account deletion. The VAPID key pair lives in secrets.
+  - **Flow:** the API's `Notifier` checks Redis presence. When the user has no live socket, it enqueues a `push.*` job, and `apps/notifications` sends it with `web-push`. Expired subscriptions (404/410) are pruned.
+  - **Client:** the Serwist service worker gets `push` and `notificationclick` handlers that deep-link into the app. Settings get per-type toggles.
+  - **Privacy:** message pushes show only "New message from {name}", never the body.
+  - **iOS:** the PWA must be installed to the Home Screen (16.4+), and the UI says so.
+- **Phase 2 — Q&A forum.**
+  - Data: `Question`, `Answer`, `Vote` (unique per user and target, ±1), `Tag` (food, toys, health, training, …).
+  - GraphQL queries and mutations.
+  - Postgres full-text search (`tsvector`).
+  - Accepted answer; sort by votes or newest.
+  - Moderation reuses reports.
+- **Phase 3 — Vet clinics.**
+  - Import from OSM through the Overpass API (`amenity=veterinary`) as a **repeatable BullMQ job** in `apps/notifications` (or a dedicated jobs worker), with an idempotent upsert keyed by `osm_id`.
+  - `Clinic` entity with `@Column({ type: 'geography', spatialFeatureType: 'Point', srid: 4326 })` and `@Index({ spatial: true })`, queried with `ST_DWithin` and `ST_Distance`.
+  - Reviews (1–5 stars plus text, one per user per clinic) and a materialised average rating.
+  - A clinic layer on the existing map.
+- **Phase 4 (optional) — Dog-sitting listings.**
+  - Listings (offer or request, dates, price range, area as a coarse geohash rather than an address).
+  - Applications, DM handoff, and reviews after completion.
