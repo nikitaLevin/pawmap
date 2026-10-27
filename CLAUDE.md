@@ -68,7 +68,7 @@ MVP features: auth (with email verification and password reset), owner and dog p
 
 Requires Node ≥ 22.12 and pnpm via corepack (`corepack enable pnpm`; the version is pinned in `package.json`).
 
-**Works now (steps 1–2):**
+**Works now (steps 1–3):**
 
 ```bash
 pnpm install
@@ -89,7 +89,21 @@ pnpm --filter api db:generate -- add-users  # migration from entity changes (keb
                                             # register it in src/infra/db/migrations/index.ts and review the SQL
 pnpm --filter api db:check             # fail if entities changed without a migration (needs a migrated DB)
 pnpm --filter api db:revert            # revert the latest migration
+
+# The whole stack in containers, built from the apps' Dockerfiles (a one-shot `migrate` runs first)
+docker compose -f docker/compose.yml --profile full up -d --build --wait
+docker compose -f docker/compose.yml --profile full stop web api notifications  # free ports 3000/3001 for `pnpm dev`
 ```
+
+**Production (Fly.io, region `fra`).** Merges to `main` deploy through `.github/workflows/deploy.yml` (PLAN §10.6); configs live in `fly/`. By hand, from the repo root (the `.` makes the repo root the build context):
+
+```bash
+fly deploy . --config fly/api.toml           # also: notifications.toml, web.toml
+fly deploy --config fly/redis.toml           # Redis only by hand; its build context is fly/
+fly secrets list -a pawmap-api               # names and digests only; never print values
+```
+
+Web https://pawmap-web.fly.dev · API https://pawmap-api.fly.dev. Web, API and worker auto-stop when idle, so the first request after a pause takes a few seconds.
 
 The `db:*` scripts build the API first and run the TypeORM CLI against `dist/infra/db/data-source.js`. Migrations are listed explicitly in `migrations/index.ts`; a unit test fails if a file is not registered, and an integration test fails if entities drift from the migrations.
 
@@ -98,15 +112,14 @@ pnpm enforces a minimum release age for dependencies and runs install scripts on
 **Planned** (arrive with later steps of PLAN §9; move them up when they really work):
 
 ```bash
-docker compose -f docker/compose.yml --profile full up -d  # whole stack in containers (step 3, with the Dockerfiles)
-#   GraphQL sandbox: http://localhost:3001/graphql   Swagger: http://localhost:3001/api/docs
+# GraphQL sandbox: http://localhost:3001/graphql (step 7)   Swagger: http://localhost:3001/api/docs (step 4)
 pnpm --filter api seed:admin           # idempotent admin seed (ADMIN_EMAIL / ADMIN_PASSWORD)
 pnpm --filter api seed:demo            # pre-verified demo accounts
 pnpm turbo codegen                     # regenerate web GraphQL types from apps/api/src/schema.gql
 pnpm turbo test:e2e                    # Playwright against `docker compose --profile full`
 ```
 
-Each app gets its own `.env.example` when it first reads env: the api now; the worker in step 9 and the web app in step 3. Copy it to `.env`, which `main.ts` loads; variables already set in the shell win. Env is validated with zod at boot (`apps/api/src/config/env.ts`), and the app refuses to start if something is missing. The api also refuses to start if Postgres or Redis is unreachable; `/health/ready` reports outages after boot.
+Each app gets its own `.env.example` when it first reads env: the api and the web app now; the worker in step 9 (until then it reads only `HEALTH_PORT`, which defaults to 8080). Copy it to `.env`, which the api's `main.ts` and Next load; variables already set in the shell win. The web's `API_INTERNAL_URL` is read at **build** time (rewrites), so it is a Docker build arg, and `turbo.json` passes it to `build`. Env is validated with zod at boot (`apps/api/src/config/env.ts`), and the app refuses to start if something is missing. The api also refuses to start if Postgres or Redis is unreachable; `/health/ready` reports outages after boot.
 
 **Local Postgres starts empty, like production.** `postgis/postgis` pre-installs PostGIS extensions in its default database; compose and the CI service hide those init scripts so migration 0000 owns the extensions. The image is amd64-only and runs emulated on Apple silicon.
 

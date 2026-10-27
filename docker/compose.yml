@@ -1,7 +1,21 @@
 # Local infrastructure (PLAN §8): docker compose -f docker/compose.yml up -d
+# The whole stack in containers, built from the apps' Dockerfiles (E2E runs against this):
+#   docker compose -f docker/compose.yml --profile full up -d --build --wait
 # Credentials are local-only defaults that match apps/api/.env.example.
-# The `full` profile (api, notifications and web containers) arrives with the Dockerfiles in step 3.
 name: pawmap
+
+x-app-build: &app-build # Every Dockerfile prunes the monorepo, so the context is the repo root.
+  context: ..
+
+x-api-env: &api-env
+  DATABASE_URL: postgres://pawmap:pawmap@postgres:5432/pawmap
+  REDIS_URL: redis://redis:6379
+
+# Liveness probe without curl, which the slim Node images do not ship.
+x-node-healthcheck: &node-healthcheck
+  interval: 5s
+  timeout: 3s
+  retries: 20
 
 services:
   postgres:
@@ -64,6 +78,76 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  # --- profile `full`: the apps, as deployed to Fly.io ---
+
+  # Same command as fly/api.toml's release_command: migrations run before the API starts.
+  migrate:
+    profiles: [full]
+    build: { <<: *app-build, dockerfile: apps/api/Dockerfile }
+    image: pawmap-api:local
+    command:
+      ['node', 'node_modules/typeorm/cli.js', 'migration:run', '-d', 'dist/infra/db/data-source.js']
+    environment: *api-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    profiles: [full]
+    image: pawmap-api:local
+    environment:
+      <<: *api-env
+      NODE_ENV: production
+    ports:
+      - '127.0.0.1:3001:3001'
+    healthcheck:
+      <<: *node-healthcheck
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/api/v1/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  notifications:
+    profiles: [full]
+    build: { <<: *app-build, dockerfile: apps/notifications/Dockerfile }
+    image: pawmap-notifications:local
+    environment:
+      NODE_ENV: production
+    ports:
+      - '127.0.0.1:8080:8080'
+    healthcheck:
+      <<: *node-healthcheck
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+    depends_on:
+      redis: { condition: service_healthy }
+
+  web:
+    profiles: [full]
+    build:
+      <<: *app-build
+      dockerfile: apps/web/Dockerfile
+      args:
+        API_INTERNAL_URL: http://api:3001
+    image: pawmap-web:local
+    ports:
+      - '127.0.0.1:3000:3000'
+    healthcheck:
+      <<: *node-healthcheck
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+    depends_on:
+      api: { condition: service_healthy }
 
 volumes:
   postgres-data:

@@ -1,0 +1,18 @@
+# Build context is the repo root (every Dockerfile runs `turbo prune` on it).
+# Keep local artefacts, secrets and VCS data out of the context and the images.
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/coverage
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+.claude
+docs
+fly
+**/Dockerfile
+.dockerignore

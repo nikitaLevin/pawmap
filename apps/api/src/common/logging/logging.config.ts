@@ -8,8 +8,11 @@ import { type Env } from '../../config/env.js';
 const REQUEST_ID_HEADER = 'x-request-id';
 /** Accept upstream IDs (Fly, the web app) only if they cannot inject anything into a log line. */
 const REQUEST_ID_PATTERN = /^[\w-]{1,128}$/;
-/** Fly polls these every few seconds; logging each poll would drown everything else. */
-const QUIET_PATH_PREFIX = '/api/v1/health';
+/**
+ * Fly polls these every few seconds; logging each poll would drown everything else.
+ * Exact paths, so a future route that merely starts with `/api/v1/health` is still logged.
+ */
+const QUIET_PATHS: ReadonlySet<string> = new Set(['/api/v1/health', '/api/v1/health/ready']);
 
 interface RequestLike {
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
@@ -34,6 +37,11 @@ export function buildPinoHttpOptions(env: Pick<Env, 'LOG_LEVEL'>): Options {
     level: env.LOG_LEVEL,
     redact: { paths: [...LOG_REDACT_PATHS], censor: LOG_REDACT_CENSOR },
     genReqId: resolveRequestId,
-    autoLogging: { ignore: (req) => req.url?.startsWith(QUIET_PATH_PREFIX) ?? false },
+    autoLogging: { ignore: (req) => isQuietPath(req.url) },
   };
+}
+
+function isQuietPath(url: string | undefined): boolean {
+  const path = url?.split('?', 1)[0];
+  return path !== undefined && QUIET_PATHS.has(path);
 }

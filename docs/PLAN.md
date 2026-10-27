@@ -699,16 +699,27 @@ type NearbyWalker = Readonly<{
 
 | Component | Production | Local (Docker Compose) |
 |---|---|---|
-| Web | Fly app `pawmap-web`: Next.js standalone server. Rewrites go to `http://pawmap-api.flycast`. | `pnpm dev` (`next dev`) or the `web` service in profile `full` |
-| API | Fly app `pawmap-api`: NestJS, 1+ machines, `release_command` runs TypeORM migrations. A public HTTPS service for the Socket.IO origin. | `pnpm dev` or the `api` service in profile `full` |
-| Notifications | Fly app `pawmap-notifications`: worker, no public services, internal `/health` check | `pnpm dev` or the `notifications` service in profile `full` |
-| Postgres + PostGIS | **Neon** free tier (supports PostGIS) in the same region. Fly Managed Postgres is the alternative. | `postgis/postgis:17-3.5` |
-| Redis | **Self-hosted `redis:7` on a Fly Machine with a volume** (`pawmap-redis`, AOF on, `noeviction`). BullMQ's blocking and polling commands are expensive on per-request-billed Redis. Upstash on a fixed-price plan is the alternative. | `redis:7-alpine` with `noeviction` |
-| Object storage | Tigris via `fly storage create` (S3 API) | `cgr.dev/chainguard/minio` (MinIO stopped publishing community images in 2025; Chainguard builds it from source) |
+| Web | Fly app `pawmap-web`: Next.js standalone server. Rewrites go to `http://pawmap-api.flycast:3001` (a build arg: Next compiles rewrites into the build). | `pnpm dev` (`next dev`) or the `web` service in profile `full` |
+| API | Fly app `pawmap-api`: NestJS, 1+ machines, `release_command` runs TypeORM migrations. A public HTTPS service for the Socket.IO origin, plus a private plain-HTTP port 3001 for Flycast (the public service's `force_https` would redirect Flycast requests on port 80). | `pnpm dev` or the `api` service in profile `full` (after the one-shot `migrate` service) |
+| Notifications | Fly app `pawmap-notifications`: worker with only a private Flycast address and an internal `/health` check | `pnpm dev` or the `notifications` service in profile `full` |
+| Postgres + PostGIS | **Neon** free tier (supports PostGIS), AWS `eu-central-1` (Frankfurt), the **direct** (non-pooled) connection string. Fly Managed Postgres is the alternative. | `postgis/postgis:17-3.5` |
+| Redis | **Self-hosted `redis:7.4` on a Fly Machine with a 1 GB volume** (`pawmap-redis`, `fly/redis/Dockerfile`: password, AOF on, `noeviction`, `maxmemory 160mb`). Private network only (`pawmap-redis.internal`, IPv6, hence `?family=6` in `REDIS_URL`). BullMQ's blocking and polling commands are expensive on per-request-billed Redis. Upstash on a fixed-price plan is the alternative. | `redis:7-alpine` with `noeviction` |
+| Object storage | Tigris via `fly storage create` (S3 API): private bucket `pawmap-uploads`, credentials set as secrets on `pawmap-api` | `cgr.dev/chainguard/minio` (MinIO stopped publishing community images in 2025; Chainguard builds it from source) |
 | Email | **Resend** (HTTP API) sending from a verified domain (SPF + DKIM records) | `axllent/mailpit` (SMTP :1025, web UI :8025) |
-| Secrets | `fly secrets set` per app: JWT keys, `DATABASE_URL`, `REDIS_URL`, S3 creds (api); `REDIS_URL`, `RESEND_API_KEY`, `MAIL_FROM` (notifications); `API_INTERNAL_URL`, `NEXT_PUBLIC_SOCKET_URL` (web, build-time for public vars); `ADMIN_EMAIL`, `ADMIN_PASSWORD` (api) | `.env` per app (git-ignored) + `.env.example` |
+| Secrets | `fly secrets set` per app: JWT keys, `DATABASE_URL`, `REDIS_URL`, S3 creds (api); `REDIS_URL`, `RESEND_API_KEY`, `MAIL_FROM` (notifications); `REDIS_PASSWORD` (redis); `ADMIN_EMAIL`, `ADMIN_PASSWORD` (api). The web app has none: `API_INTERNAL_URL` and the `NEXT_PUBLIC_*` vars are build args in `fly/web.toml`. | `.env` per app (git-ignored) + `.env.example` |
 
-Each Dockerfile is built from `turbo prune <app> --docker` output, with multi-stage builds and a non-root runtime user. CI/CD workflows are in §10.6.
+Each Dockerfile is built from `turbo prune <app> --docker` output (plus the root `tsconfig.base.json`, which prune leaves out), with multi-stage builds and a non-root runtime user. The Node apps' runtime gets `pnpm deploy --prod` dependencies and `dist/`; the web gets Next's standalone bundle. The build context is the repo root. CI/CD workflows are in §10.6.
+
+**Sizing and cost (checked at step 3, Oct 2026).**
+- Every machine is `shared-cpu-1x` with 256 MB and 512 MB swap, in `fra`.
+- Web, API and worker auto-stop when idle (`min_machines_running = 0`) and start on the next request.
+- Redis is the only always-on machine.
+- IPs: shared IPv4 only, no dedicated IPv4.
+- Estimate: about $4–5 a month at portfolio traffic (mostly the Redis machine and its volume), and about $12–13 if every machine ran all month. Neon and Tigris stay within their free tiers.
+
+**The stopped worker is not woken by queued jobs.** Fly starts a stopped machine only for a request through its proxy, and BullMQ jobs sit in Redis. Step 9 decides between two fixes:
+- the API pings `http://pawmap-notifications.flycast/health` after enqueueing, so the worker starts and drains the queue;
+- or the worker runs always-on (about +$3 a month).
 
 ---
 
@@ -723,7 +734,7 @@ Each step fits in one focused session and ends with a green CI run and a single 
 | 0 | **Plan** ✅ | — | This document, ADRs, `CLAUDE.md`. | Committed (`8865ac6`, rev. 4 follow-up). | `docs: …` |
 | 1 | **Turborepo scaffold** ✅ | Turborepo | pnpm workspaces + `turbo.json` pipelines. All packages are ESM (NestJS 12 is ESM-only); TypeScript is pinned to `~6.0` until typescript-eslint supports 7. `tsconfig.base.json`, ESLint (typescript-eslint strict), Prettier. `packages/shared-types` (zod, constants). `apps/api` Nest skeleton with `/health`. `apps/notifications` Nest application-context skeleton. `apps/web` Next.js App Router skeleton. Vitest in every package (Nest apps use `unplugin-swc`). | `pnpm turbo lint typecheck test build` passes, and a cache hit appears on the second run. | `chore: scaffold turborepo with web, api, notifications and shared-types` |
 | 2 | **Local infra + TypeORM foundation + CI** ✅ | **TypeORM** (DataSource, migrations CLI, naming strategy) | `docker/compose.yml` (postgis, redis, minio, mailpit; the `full` profile moves to step 3 with the Dockerfiles). Options live in `data-source-options.ts`, shared by Nest, the tests and the CLI entry `data-source.ts`; migrations are registered explicitly in `migrations/index.ts`. `SnakeNamingStrategy` is our own (adapted from `typeorm-naming-strategies`, which does not support TypeORM 1.x). ioredis 5 (TypeORM's optional peer). The drift check runs both as an integration test (schema builder) and as `db:check` in CI. Zod env config. `infra/db/data-source.ts` (shared by Nest and the CLI), `synchronize: false`, `SnakeNamingStrategy`, migration `0000` (extensions). Migration scripts (`db:generate`, `db:migrate`, `db:check`). Redis provider. `/health/ready`. pino with redaction. REST envelope and filter. Testcontainers harness that runs migrations. `ci.yml` (turbo lint, typecheck, unit, integration, migration drift check). | `/health/ready` is green locally; CI is green with one integration test against PostGIS. | `chore: add docker compose, TypeORM data source and CI pipeline` |
-| 3 | **First production deploy** | Fly, `turbo prune` | Dockerfiles for all three apps. `fly/*.toml`. Provision Neon, the Redis machine and Tigris. `release_command` migrations. `deploy.yml` (api → notifications → web) with smoke tests. Next.js rewrites to the API and security headers. Review follow-ups F2 and F4 (§9.1). | The public web URL renders, `/api/v1/health/ready` through the rewrite returns 200, and the worker's health check is green. | `ci: deploy web, api and notifications to Fly.io` |
+| 3 | **First production deploy** ✅ | Fly, `turbo prune` | Dockerfiles for all three apps. The compose `full` profile (with a one-shot `migrate`, like the `release_command`) and a CI job that builds all three images. The worker gets its internal `/health` server. `fly/*.toml`. Provision Neon, the Redis machine and Tigris. `release_command` migrations. `deploy.yml` (api → notifications → web) with smoke tests. Next.js rewrites to the API and security headers. Review follow-ups F2 and F4 (§9.1). | The public web URL renders, `/api/v1/health/ready` through the rewrite returns 200, and the worker's health check is green. | `ci: deploy web, api and notifications to Fly.io` |
 | 4 | **JWT auth — backend** | **TypeORM** entities, repositories, transactions · **JWT** (access + rotating refresh) | `User` and `RefreshToken` entities and migration (incl. `email_verified_at`, `role`, `is_demo` columns). Repositories behind interfaces. Register and login with argon2id. Access JWT (`sub`, `ev`, `iat`, `exp`) signed with an asymmetric key (EdDSA/RS256). `passport-jwt` strategy, `JwtAuthGuard`, `@CurrentUser()`. Refresh rotation with reuse detection inside a transaction. Logout. Throttler with Redis storage. Swagger for `/auth/*`. Review follow-up F3 (§9.1). | Unit tests: token service, rotation logic. Integration tests: full auth flow; reuse ⇒ family revoked; transactional rollback on failure. | `feat(api): JWT auth with rotating refresh tokens` |
 | 5 | **Design system** | **Tailwind + shadcn/ui** | Tailwind CSS and shadcn/ui set up in `apps/web`. Brand: a friendly, warm, mobile-first look for a dog-owner app. The PR proposes 2–3 palette + typography options to choose from, and the recommended one is implemented as design tokens (CSS variables), so switching later is cheap. Base components: button, input, textarea, select, card, avatar, badge, bottom sheet, dialog, toast, skeleton, tabs (mobile bottom navigation). Dark mode (system preference + toggle). Accessibility: visible focus states, AA contrast, touch targets ≥ 44 px. A dev-only `/design` page (not served in production) showcasing every component and state. | `/design` renders every component in light and dark mode; component tests cover the interactive ones; Lighthouse accessibility ≥ 90 on `/design`. | `feat(web): design system with Tailwind and shadcn/ui` |
 | 6 | **Auth — frontend + E2E harness** | Next.js App Router | `(public)` and `(app)` route groups. Login and register forms (shared zod). REST client with single-flight refresh. `AuthProvider`. Protected `(app)` layout. Serwist and the manifest (app shell + offline page). Playwright setup and the first spec (register → land on home). | E2E passes in CI against the compose `full` profile. | `feat(web): auth screens, rest client and Playwright setup` |
@@ -769,9 +780,9 @@ Findings from code reviews that were deferred to a later step. Each one is resol
 | ID | Found in | Resolve in | Problem | Done when |
 |---|---|---|---|---|
 | F1 | Step 2 review | Step 17 | Log redaction of `lat`, `lng`, `latitude` and `longitude` (`LOG_REDACT_PATHS`) covers only the top level and one level of nesting, because pino's `*.key` wildcard matches a single level. Query strings are not redacted at all (`req.url` is logged as is). This breaks PLAN §1.2 as soon as coordinates reach a log. | Coordinate keys are redacted at any depth, and coordinate parameters are stripped from logged URLs. The step's log-capture test also logs coordinates nested three levels deep and sends `?lat=…&lng=…`, and asserts that neither value appears in the output. |
-| F2 | Step 2 review | Step 3 | `ci.yml` sets `cancel-in-progress: true` for every ref. Once `deploy.yml` runs after CI on `main`, a quick second merge would cancel the first run, and with it that commit's deploy gate. | Cancellation applies to non-`main` refs only (`cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}`), and runs on `main` queue instead. |
+| F2 ✅ | Step 2 review | Step 3 | `ci.yml` sets `cancel-in-progress: true` for every ref. Once `deploy.yml` runs after CI on `main`, a quick second merge would cancel the first run, and with it that commit's deploy gate. | Cancellation applies to non-`main` refs only (`cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}`), and runs on `main` queue instead. |
 | F3 | Step 2 review | Step 4 | If `beforeAll` fails in `migrations.int-spec.ts`, `afterAll` calls `destroy()` on an undefined `DataSource` and throws a `TypeError` that hides the real error. | `afterAll` only cleans up what was created (the data source if initialised, the database if created), so the original failure is the one reported. Applied to any new integration spec with the same pattern. |
-| F4 | Step 2 review | Step 3 | The request-log filter is a prefix match on `/api/v1/health`, so it also silences any future route that starts with that prefix (`/api/v1/healthz`, `/api/v1/health-tips`). | The filter matches exactly `/api/v1/health` and `/api/v1/health/ready` (ignoring a query string), with unit tests for both matches and for a lookalike path that is still logged. |
+| F4 ✅ | Step 2 review | Step 3 | The request-log filter is a prefix match on `/api/v1/health`, so it also silences any future route that starts with that prefix (`/api/v1/healthz`, `/api/v1/health-tips`). | The filter matches exactly `/api/v1/health` and `/api/v1/health/ready` (ignoring a query string), with unit tests for both matches and for a lookalike path that is still logged. |
 
 ---
 
@@ -856,10 +867,19 @@ The admin route-table test works the same way for `@Roles('admin')` on `/admin/*
 
 - Concurrency is set to one deploy at a time.
 - Order: **api** (the `release_command` runs migrations, so a failure aborts the deploy) → **notifications** → **web**.
-- Each deploy is followed by its smoke test. A failed smoke test fails the workflow; Fly keeps the previous release.
+- Each deploy is followed by its smoke test:
+  - api: `/api/v1/health/ready` on its public URL.
+  - notifications: Fly's health checks pass (it has no public address).
+  - web: `/` renders, and `/api/v1/health/ready` succeeds through the rewrite.
+  - The GraphQL `{ __typename }` check joins in step 7.
+  - Smoke tests retry for about a minute, because stopped machines and a suspended Neon compute start on the first request.
+- What a failure does:
+  - If the `release_command` or a machine's health check fails, Fly keeps the previous release.
+  - A failed smoke test fails the workflow and stops the later apps from deploying. The failed app is rolled back by hand with `fly deploy --image <previous image>`.
 - Migrations must be backward-compatible with the previous app version (expand → migrate → contract) because the apps deploy one after another.
 - `demo-reset.yml` runs nightly and re-seeds the demo accounts (step 23).
-- `FLY_API_TOKEN` is stored as a repo secret.
+- Each app has its own deploy token, scoped to that app, as a repo secret: `FLY_DEPLOY_TOKEN_API`, `FLY_DEPLOY_TOKEN_NOTIFICATIONS` and `FLY_DEPLOY_TOKEN_WEB` (`fly tokens create deploy -a <app> -x 8760h`, rotated yearly).
+- `pawmap-redis` is deployed by hand (`fly deploy --config fly/redis.toml`), because it changes rarely and holds state.
 
 ---
 
