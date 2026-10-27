@@ -1,0 +1,43 @@
+import { z } from 'zod';
+
+const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
+const DEFAULT_PORT = 3001;
+const MAX_PORT = 65_535;
+
+/** API environment. Validated once at boot; the app refuses to start when it does not parse. */
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_PORT),
+  LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+});
+
+/** The subset the TypeORM CLI needs, so migrations run without the rest of the app's config. */
+export const databaseEnvSchema = envSchema.pick({ DATABASE_URL: true });
+
+export type Env = Readonly<z.infer<typeof envSchema>>;
+export type EnvSource = Readonly<Record<string, string | undefined>>;
+
+export class InvalidEnvError extends Error {
+  constructor(problems: readonly string[]) {
+    super(`Invalid environment:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`);
+    this.name = 'InvalidEnvError';
+  }
+}
+
+/**
+ * Parses `source` (usually `process.env`) against `schema`. The error lists every invalid
+ * variable by name and never echoes values, which may be secrets.
+ */
+export function parseEnv(source: EnvSource): Env;
+export function parseEnv<S extends z.ZodType>(source: EnvSource, schema: S): Readonly<z.infer<S>>;
+export function parseEnv(source: EnvSource, schema: z.ZodType = envSchema): unknown {
+  const result = schema.safeParse(source);
+  if (!result.success) {
+    throw new InvalidEnvError(
+      result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`),
+    );
+  }
+  return Object.freeze(result.data);
+}

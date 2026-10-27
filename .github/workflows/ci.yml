@@ -1,0 +1,79 @@
+# PLAN §10.5. Every push to any branch (PR branches included) runs the full pipeline.
+# Later steps add contracts (schema/codegen drift), Docker builds, E2E and security jobs.
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  static-and-unit:
+    name: Lint, typecheck, unit tests, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Check formatting
+        run: pnpm format:check
+      - name: Lint, typecheck and build
+        run: pnpm turbo run lint typecheck build
+      - name: Unit tests with per-package coverage gates
+        run: pnpm turbo run test -- --coverage
+
+  integration:
+    name: Integration tests (Testcontainers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      # Includes the migration up/down round trip and the entity drift check (PLAN §10.4).
+      - name: Integration tests
+        run: pnpm turbo run test:int
+
+  migrations:
+    name: Migration CLI and drift check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: pawmap
+          POSTGRES_PASSWORD: pawmap
+          POSTGRES_DB: pawmap
+        ports:
+          - 5432:5432
+        # Same as docker/compose.yml: start without pre-installed extensions, like production.
+        options: >-
+          --tmpfs /docker-entrypoint-initdb.d
+          --health-cmd "pg_isready -U pawmap -d pawmap"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://pawmap:pawmap@localhost:5432/pawmap
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Build the API's workspace dependencies
+        run: pnpm turbo run build --filter=@pawmap/api^...
+      - name: Apply migrations
+        run: pnpm --filter @pawmap/api db:migrate
+      - name: Fail if entities changed without a migration
+        run: pnpm --filter @pawmap/api db:check
+      - name: Revert and re-apply the latest migration
+        run: |
+          pnpm --filter @pawmap/api db:revert
+          pnpm --filter @pawmap/api db:migrate

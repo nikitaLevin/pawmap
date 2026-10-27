@@ -1,16 +1,21 @@
 import 'reflect-metadata';
 
 import { NestFactory } from '@nestjs/core';
+import { Logger } from 'nestjs-pino';
 
 import { AppModule } from './app.module.js';
 import { configureApp } from './app.setup.js';
+import { type Env } from './config/env.js';
+import { ENV } from './config/env.module.js';
+import { loadEnvFile } from './config/load-env-file.js';
 
-// Replaced by the zod-validated env config in step 2.
-const DEFAULT_PORT = 3001;
+loadEnvFile();
 
 async function bootstrap(): Promise<void> {
-  const app = configureApp(await NestFactory.create(AppModule));
-  await app.listen(Number(process.env.PORT ?? DEFAULT_PORT));
+  // Env is validated while the module graph is built, so a bad .env stops the boot here.
+  const app = configureApp(await NestFactory.create(AppModule, { bufferLogs: true }));
+  app.useLogger(app.get(Logger));
+  await app.listen(app.get<Env>(ENV).PORT);
 }
 
 await bootstrap();

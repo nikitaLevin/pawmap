@@ -1,0 +1,71 @@
+# Local infrastructure (PLAN §8): docker compose -f docker/compose.yml up -d
+# Credentials are local-only defaults that match apps/api/.env.example.
+# The `full` profile (api, notifications and web containers) arrives with the Dockerfiles in step 3.
+name: pawmap
+
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    # Upstream publishes amd64 only; Docker Desktop emulates it on Apple silicon.
+    platform: linux/amd64
+    environment:
+      POSTGRES_USER: pawmap
+      POSTGRES_PASSWORD: pawmap
+      POSTGRES_DB: pawmap
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    # Hide the image's init scripts, which pre-install postgis, postgis_topology and
+    # postgis_tiger_geocoder. Production (Neon) starts empty, so locally the migrations
+    # must own the extensions too, or migration 0000 could not be reverted.
+    tmpfs:
+      - /docker-entrypoint-initdb.d
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U pawmap -d pawmap']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    # AOF like production; BullMQ requires noeviction (PLAN §3.3).
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '127.0.0.1:6379:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    # MinIO stopped publishing community images in 2025; Chainguard builds it from source.
+    image: cgr.dev/chainguard/minio:latest
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: pawmap
+      MINIO_ROOT_PASSWORD: pawmap-local-only
+    ports:
+      - '127.0.0.1:9000:9000'
+      - '127.0.0.1:9001:9001'
+    volumes:
+      - minio-data:/data
+
+  mailpit:
+    image: axllent/mailpit:v1.32
+    ports:
+      - '127.0.0.1:1025:1025' # SMTP
+      - '127.0.0.1:8025:8025' # web inbox and API
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:

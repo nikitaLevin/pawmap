@@ -4,3 +4,7 @@ packages:
 allowBuilds:
   '@swc/core': true
   unrs-resolver: false
+  # Testcontainers (docker-modem): optional native addons and a postinstall notice; all work unbuilt.
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

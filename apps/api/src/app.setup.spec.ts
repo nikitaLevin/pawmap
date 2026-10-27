@@ -1,0 +1,109 @@
+import { Controller, Get, type INestApplication, NotFoundException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { apiFailureSchema, apiSuccessSchema } from '@pawmap/shared-types';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+
+import { configureApp } from './app.setup.js';
+import { ConflictError } from './common/errors/domain-error.js';
+
+type App = Parameters<typeof request>[0];
+
+@Controller('probe')
+class ProbeController {
+  @Get('data')
+  data(): { readonly name: string } {
+    return { name: 'Rex' };
+  }
+
+  @Get('empty')
+  empty(): void {
+    return undefined;
+  }
+
+  @Get('conflict')
+  conflict(): never {
+    throw new ConflictError('Already friends');
+  }
+
+  @Get('not-found')
+  notFound(): never {
+    throw new NotFoundException('No such dog');
+  }
+
+  @Get('crash')
+  crash(): never {
+    throw new Error('connection to 10.0.0.3 refused');
+  }
+}
+
+describe('configureApp (REST envelope and error filter)', () => {
+  let app: INestApplication<App>;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ controllers: [ProbeController] }).compile();
+    app = configureApp(moduleRef.createNestApplication<INestApplication<App>>({ logger: false }));
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('wraps handler results in a success envelope', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/probe/data');
+
+    expect(response.status).toBe(200);
+    expect(apiSuccessSchema(z.object({ name: z.string() })).parse(response.body).data).toEqual({
+      name: 'Rex',
+    });
+  });
+
+  it('uses null data when a handler returns nothing', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/probe/empty');
+
+    expect(response.body).toEqual({ success: true, data: null, error: null, meta: null });
+  });
+
+  it('maps a domain error to its status and error code', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/probe/conflict');
+
+    expect(response.status).toBe(409);
+    expect(apiFailureSchema.parse(response.body).error).toEqual({
+      code: 'CONFLICT',
+      message: 'Already friends',
+    });
+  });
+
+  it('maps a Nest HttpException to the failure envelope', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/probe/not-found');
+
+    expect(response.status).toBe(404);
+    expect(apiFailureSchema.parse(response.body).error.code).toBe('NOT_FOUND');
+  });
+
+  it('answers unknown routes with a NOT_FOUND envelope', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/nope');
+
+    expect(response.status).toBe(404);
+    expect(apiFailureSchema.parse(response.body).error.code).toBe('NOT_FOUND');
+  });
+
+  it('hides internals of unexpected errors behind a generic 500', async () => {
+    const response = await request(app.getHttpServer()).get('/api/v1/probe/crash');
+
+    expect(response.status).toBe(500);
+    expect(apiFailureSchema.parse(response.body).error).toEqual({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Internal server error',
+    });
+    expect(JSON.stringify(response.body)).not.toContain('10.0.0.3');
+  });
+
+  it('only serves routes under the /api/v1 prefix', async () => {
+    const response = await request(app.getHttpServer()).get('/probe/data');
+
+    expect(response.status).toBe(404);
+  });
+});
