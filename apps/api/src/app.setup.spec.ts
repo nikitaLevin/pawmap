@@ -1,4 +1,11 @@
-import { Controller, Get, type INestApplication, NotFoundException } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  type INestApplication,
+  NotFoundException,
+  Post,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { apiFailureSchema, apiSuccessSchema } from '@pawmap/shared-types';
 import request from 'supertest';
@@ -36,7 +43,15 @@ class ProbeController {
   crash(): never {
     throw new Error('connection to 10.0.0.3 refused');
   }
+
+  @Post('echo')
+  echo(@Body() body: unknown): unknown {
+    return body;
+  }
 }
+
+/** Above body-parser's default 100 kB JSON limit. */
+const OVERSIZED_JSON = JSON.stringify({ bio: 'x'.repeat(200_000) });
 
 describe('configureApp (REST envelope and error filter)', () => {
   let app: INestApplication<App>;
@@ -99,6 +114,26 @@ describe('configureApp (REST envelope and error filter)', () => {
       message: 'Internal server error',
     });
     expect(JSON.stringify(response.body)).not.toContain('10.0.0.3');
+  });
+
+  it('answers malformed JSON with a 400 BAD_USER_INPUT envelope', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/probe/echo')
+      .set('content-type', 'application/json')
+      .send('{bad');
+
+    expect(response.status).toBe(400);
+    expect(apiFailureSchema.parse(response.body).error.code).toBe('BAD_USER_INPUT');
+  });
+
+  it('answers an oversized body with a 413 envelope, not a 500', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/probe/echo')
+      .set('content-type', 'application/json')
+      .send(OVERSIZED_JSON);
+
+    expect(response.status).toBe(413);
+    expect(apiFailureSchema.parse(response.body).error.code).toBe('BAD_USER_INPUT');
   });
 
   it('only serves routes under the /api/v1 prefix', async () => {
