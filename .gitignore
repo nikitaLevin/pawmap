@@ -23,3 +23,7 @@ coverage/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Claude Code (personal, not shared)
+CLAUDE.local.md
+.claude/settings.local.json
