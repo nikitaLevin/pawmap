@@ -18,6 +18,10 @@ describe('buildDataSourceOptions', () => {
     expect(buildDataSourceOptions({ DATABASE_URL }).synchronize).toBe(false);
   });
 
+  it('leaves extensions to the migrations instead of installing them on connect', () => {
+    expect(buildDataSourceOptions({ DATABASE_URL })).toMatchObject({ installExtensions: false });
+  });
+
   it('bounds connection attempts, so an unreachable database cannot exhaust the pool', () => {
     expect(buildDataSourceOptions({ DATABASE_URL })).toMatchObject({
       connectTimeoutMS: DATABASE_CONNECT_TIMEOUT_MS,

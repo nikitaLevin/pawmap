@@ -1,8 +1,11 @@
 import { Controller, Get } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { type HealthResponse } from '@pawmap/shared-types';
 
 import { ReadinessService } from './readiness.service.js';
 
+// Fly probes these every few seconds from a handful of addresses.
+@SkipThrottle({ default: true, email: true })
 @Controller('health')
 export class HealthController {
   constructor(private readonly readiness: ReadinessService) {}

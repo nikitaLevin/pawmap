@@ -9,8 +9,14 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      // Entry points; both are exercised by the integration tests and the CI migrations job.
-      exclude: ['src/**/*.spec.ts', 'src/main.ts', 'src/infra/db/data-source.ts'],
+      // Entry points and generated migrations; all are exercised by the integration tests
+      // (migrations.int-spec runs every migration up and down) and the CI migrations job.
+      exclude: [
+        'src/**/*.spec.ts',
+        'src/main.ts',
+        'src/infra/db/data-source.ts',
+        'src/infra/db/migrations/[0-9]*.ts',
+      ],
       thresholds: { lines: 80, branches: 80 },
     },
   },
