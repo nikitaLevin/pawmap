@@ -217,7 +217,12 @@ describe('RefreshTokenService', () => {
         expect(sibling.userId).toBe(USER_ID);
         expect(sibling.token.familyId).toBe(first.familyId);
         expect(sibling.token.token).not.toBe(winner.token.token);
-        expect(repository.live().map((row) => row.tokenHash).sort()).toEqual(
+        expect(
+          repository
+            .live()
+            .map((row) => row.tokenHash)
+            .sort(),
+        ).toEqual(
           [hashRefreshToken(winner.token.token), hashRefreshToken(sibling.token.token)].sort(),
         );
       });
