@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { createAuthApi } from './auth-api';
+import { createAuthApi, REFRESH_TIMEOUT_MS } from './auth-api';
 
 const BASE = 'http://localhost';
 const server = setupServer();
@@ -57,6 +57,11 @@ describe('createAuthApi', () => {
       password: 'correct horse battery',
       displayName: 'Alex',
     });
+  });
+
+  it('bounds the refresh call, which runs under the cross-tab lock', () => {
+    expect(REFRESH_TIMEOUT_MS).toBeGreaterThan(0);
+    expect(REFRESH_TIMEOUT_MS).toBeLessThanOrEqual(30_000);
   });
 
   it('logs in, refreshes and logs out on their auth routes', async () => {

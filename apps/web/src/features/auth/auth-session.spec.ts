@@ -67,15 +67,33 @@ describe('createAuthSession', () => {
       expect(auth.getState()).toEqual({ status: 'anonymous' });
     });
 
-    it('becomes anonymous when the API cannot be reached', async () => {
-      const api = fakeApi({
-        refresh: vi.fn(() => Promise.reject(new ApiRequestError(0, 'NETWORK_ERROR', 'offline'))),
-      });
-      const auth = createAuthSession({ api, locks: undefined });
+    it.each([
+      ['a network error', new ApiRequestError(0, 'NETWORK_ERROR', 'offline')],
+      ['a server error', new ApiRequestError(502, 'INTERNAL_SERVER_ERROR', 'bad gateway')],
+      ['a rate limit', new ApiRequestError(429, 'RATE_LIMITED', 'slow down')],
+    ])(
+      'does not sign the owner out because of %s (the cookie may still be valid)',
+      async (_c, error) => {
+        const api = fakeApi({ refresh: vi.fn(() => Promise.reject(error)) });
+        const auth = createAuthSession({ api, locks: undefined });
+
+        await auth.restore();
+
+        expect(auth.getState()).toEqual({ status: 'unreachable' });
+      },
+    );
+
+    it('can restore again after the API was unreachable', async () => {
+      const refresh = vi
+        .fn<AuthApi['refresh']>()
+        .mockRejectedValueOnce(new ApiRequestError(0, 'NETWORK_ERROR', 'offline'))
+        .mockResolvedValueOnce(session('refreshed'));
+      const auth = createAuthSession({ api: fakeApi({ refresh }), locks: undefined });
+      await auth.restore();
 
       await auth.restore();
 
-      expect(auth.getState()).toEqual({ status: 'anonymous' });
+      expect(auth.getState()).toEqual({ status: 'authenticated', session: session('refreshed') });
     });
 
     it('refreshes only once when restored twice at the same time (React strict mode)', async () => {
@@ -126,14 +144,45 @@ describe('createAuthSession', () => {
     expect(auth.getState()).toEqual({ status: 'unknown' });
   });
 
-  it('logs out locally even when the API call fails', async () => {
-    const api = fakeApi({ logout: vi.fn(() => Promise.reject(new Error('offline'))) });
-    const auth = createAuthSession({ api, locks: undefined });
+  it('marks a deliberate logout, so the gate does not send the next user back to this page', async () => {
+    const auth = createAuthSession({ api: fakeApi(), locks: undefined });
     await auth.login(credentials);
 
     await auth.logout();
 
-    expect(auth.getState()).toEqual({ status: 'anonymous' });
+    expect(auth.getState()).toEqual({ status: 'anonymous', loggedOut: true });
+  });
+
+  it('stays signed in and tells the caller when the API could not revoke the session', async () => {
+    // The httpOnly cookie outlives a local-only logout and would sign the next visitor in.
+    const api = fakeApi({
+      logout: vi.fn(() => Promise.reject(new ApiRequestError(0, 'NETWORK_ERROR', 'offline'))),
+    });
+    const auth = createAuthSession({ api, locks: undefined });
+    await auth.login(credentials);
+
+    await expect(auth.logout()).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    expect(auth.getState().status).toBe('authenticated');
+  });
+
+  it('is not signed back in by a refresh that was already in flight when the owner logged out', async () => {
+    let finishRefresh: (session: AuthSession) => void = () => undefined;
+    const api = fakeApi({
+      refresh: vi.fn(
+        () =>
+          new Promise<AuthSession>((resolve) => {
+            finishRefresh = resolve;
+          }),
+      ),
+    });
+    const auth = createAuthSession({ api, locks: undefined });
+    const restoring = auth.restore();
+
+    await auth.logout();
+    finishRefresh(session('late'));
+    await restoring;
+
+    expect(auth.getState()).toEqual({ status: 'anonymous', loggedOut: true });
   });
 
   describe('authorizedRequest', () => {
@@ -176,6 +225,20 @@ describe('createAuthSession', () => {
         'logged-in',
         'refreshed',
       ]);
+    });
+
+    it('keeps the session when the retry’s refresh only fails on the network', async () => {
+      const request = vi.fn(() => Promise.reject(unauthenticated()));
+      const api = fakeApi({
+        refresh: vi.fn(() => Promise.reject(new ApiRequestError(0, 'NETWORK_ERROR', 'offline'))),
+      });
+      const auth = createAuthSession({ api, locks: undefined, request: asRequest(request) });
+      await auth.login(credentials);
+
+      await expect(
+        auth.authorizedRequest('/api/v1/me', { schema: dataSchema }),
+      ).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+      expect(auth.getState().status).toBe('authenticated');
     });
 
     it('signs out when the refresh fails too', async () => {

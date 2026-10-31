@@ -27,6 +27,8 @@ export function LoginForm({ next }: LoginFormProps) {
   const { auth } = useAuth();
   const router = useRouter();
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Stays true after success: navigation is not awaited, and a second submit must not run.
+  const [done, setDone] = useState(false);
   const {
     register,
     handleSubmit,
@@ -39,6 +41,7 @@ export function LoginForm({ next }: LoginFormProps) {
     setSubmitError(null);
     try {
       await auth.login(input);
+      setDone(true);
       router.replace(safeNextPath(next));
     } catch (error: unknown) {
       setSubmitError(submitErrorMessage(error));
@@ -70,8 +73,8 @@ export function LoginForm({ next }: LoginFormProps) {
         error={errors.password?.message}
         {...register('password')}
       />
-      <Button type="submit" size="lg" disabled={isSubmitting}>
-        {isSubmitting ? 'Logging in…' : 'Log in'}
+      <Button type="submit" size="lg" disabled={isSubmitting || done}>
+        {isSubmitting || done ? 'Logging in…' : 'Log in'}
       </Button>
       <p className="text-center text-sm text-muted-foreground">
         New to pawmap?{' '}

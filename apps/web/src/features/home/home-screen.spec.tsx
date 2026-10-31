@@ -22,7 +22,7 @@ describe('HomeScreen', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Hi, Alex' })).toBeInTheDocument();
   });
 
-  it('logs out and returns to the login page', async () => {
+  it('logs out and leaves the redirect to the auth gate (one navigation, not two)', async () => {
     const { api, manager, wrapper } = authHarness();
     await manager.login({ email: 'alex@example.com', password: 'pw' });
     render(<HomeScreen />, { wrapper });
@@ -30,6 +30,7 @@ describe('HomeScreen', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }));
 
     expect(api.logout).toHaveBeenCalledOnce();
-    expect(router.replace).toHaveBeenCalledWith('/login');
+    expect(manager.getState().status).toBe('anonymous');
+    expect(router.replace).not.toHaveBeenCalled();
   });
 });

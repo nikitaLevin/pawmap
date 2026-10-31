@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -105,6 +105,21 @@ describe('requestJson', () => {
     const error = await caught(requestJson('/api/v1/dog', { schema: nameSchema, baseUrl: BASE }));
 
     expect(error.code).toBe('INTERNAL_SERVER_ERROR');
+  });
+
+  it('gives up on a call that hangs, so it cannot hold a lock forever', async () => {
+    server.use(
+      http.get(`${BASE}/api/v1/dog`, async () => {
+        await delay(500);
+        return HttpResponse.json(envelope({ name: 'late' }));
+      }),
+    );
+
+    const error = await caught(
+      requestJson('/api/v1/dog', { schema: nameSchema, baseUrl: BASE, timeoutMs: 20 }),
+    );
+
+    expect(error).toMatchObject({ status: 0, code: 'NETWORK_ERROR' });
   });
 
   it('reports a failed connection as a network error', async () => {

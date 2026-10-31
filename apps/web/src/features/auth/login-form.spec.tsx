@@ -48,6 +48,20 @@ describe('LoginForm', () => {
     expect(manager.getState().status).toBe('authenticated');
   });
 
+  it('stays locked after a successful login, so a second click cannot send it twice', async () => {
+    const { api, user } = setup();
+
+    await user.type(screen.getByLabelText('Email'), 'alex@example.com');
+    await user.type(screen.getByLabelText('Password'), 'pw');
+    await user.click(screen.getByRole('button', { name: 'Log in' }));
+    await vi.waitFor(() => {
+      expect(router.replace).toHaveBeenCalled();
+    });
+
+    expect(screen.getByRole('button', { name: /logging in/i })).toBeDisabled();
+    expect(api.login).toHaveBeenCalledOnce();
+  });
+
   it('never redirects off the site, whatever `next` says', async () => {
     const { user } = setup({}, '//evil.example/steal');
 

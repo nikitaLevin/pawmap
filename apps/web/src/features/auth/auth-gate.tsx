@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect } from 'react';
 
+import { Button } from '@/shared/ui/button';
 import { Skeleton } from '@/shared/ui/skeleton';
 
 import { useAuth } from './auth-provider';
@@ -23,14 +24,36 @@ export function AuthGate({ children }: { readonly children: ReactNode }) {
   }, [auth]);
 
   useEffect(() => {
-    if (state.status === 'anonymous') {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+    if (state.status !== 'anonymous') {
+      return;
     }
-  }, [state.status, router, pathname]);
+    // After a deliberate logout there is no page to come back to. The query is read here, in
+    // the browser, so this component needs no Suspense boundary for `useSearchParams`.
+    const loggedOut = state.loggedOut === true;
+    const target = `${pathname}${window.location.search}`;
+    router.replace(loggedOut ? '/login' : `/login?next=${encodeURIComponent(target)}`);
+  }, [state, router, pathname]);
+
+  if (state.status === 'unreachable') {
+    return (
+      <div className="mx-auto grid max-w-md gap-4 p-6">
+        <p role="alert">
+          We can&apos;t reach pawmap right now. Your session is still saved on this device.
+        </p>
+        <Button
+          onClick={() => {
+            void auth.restore();
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
 
   if (state.status !== 'authenticated') {
     return (
-      <div role="status" aria-busy="true" className="mx-auto grid max-w-md gap-3 p-6">
+      <div role="status" className="mx-auto grid max-w-md gap-3 p-6">
         <span className="sr-only">Loading your account…</span>
         <Skeleton className="h-8 w-2/3" />
         <Skeleton className="h-24 w-full" />

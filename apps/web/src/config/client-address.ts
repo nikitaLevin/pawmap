@@ -9,6 +9,10 @@ const FORWARDED_FOR_HEADER = 'x-forwarded-for';
  * browser's address travels in `X-Forwarded-For`, which the API trusts only from Fly's private
  * network. Whatever the browser sent there is dropped; without a valid `Fly-Client-IP` (local
  * development) nothing is forwarded.
+ *
+ * `Fly-Client-IP` is trusted as is: Fly's edge overwrites whatever a client sent. Run the web
+ * app without Fly in front (compose on a public host, say) and any client could pick its own
+ * address, and with it its rate-limit bucket.
  */
 export function forwardClientAddress(incoming: Headers): Headers {
   const headers = new Headers(incoming);

@@ -16,8 +16,14 @@ const AuthContext = createContext<AuthSessionManager | null>(null);
 
 let browserSession: AuthSessionManager | undefined;
 
-/** One session per tab, created in the browser (the server never holds a user's token). */
+/**
+ * One session per tab. On the server every render gets its own throwaway one, so nothing is
+ * ever shared between requests (the server never holds a user's token).
+ */
 function tabSession(): AuthSessionManager {
+  if (typeof window === 'undefined') {
+    return createAuthSession({ api: createAuthApi(), locks: undefined });
+  }
   browserSession ??= createAuthSession({ api: createAuthApi(), locks: browserLocks() });
   return browserSession;
 }

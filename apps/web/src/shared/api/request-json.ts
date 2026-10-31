@@ -16,6 +16,8 @@ export interface RequestJsonOptions<T extends z.ZodType> {
   readonly accessToken?: string;
   /** Empty in the browser: calls stay same-origin through the Next.js rewrites (PLAN §3.1). */
   readonly baseUrl?: string;
+  /** Give up after this long (reported as a network error); a hung call must not hold a lock. */
+  readonly timeoutMs?: number;
 }
 
 /**
@@ -57,6 +59,9 @@ async function send<T extends z.ZodType>(
       method: options.method ?? 'GET',
       headers,
       credentials: 'same-origin',
+      ...(options.timeoutMs === undefined
+        ? {}
+        : { signal: AbortSignal.timeout(options.timeoutMs) }),
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
     });
   } catch {

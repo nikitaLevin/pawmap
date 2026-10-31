@@ -22,6 +22,8 @@ export function RegisterForm() {
   const { auth } = useAuth();
   const router = useRouter();
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Stays true after success: navigation is not awaited, and a second submit must not run.
+  const [done, setDone] = useState(false);
   const {
     register,
     handleSubmit,
@@ -34,6 +36,7 @@ export function RegisterForm() {
     setSubmitError(null);
     try {
       await auth.register(input);
+      setDone(true);
       router.replace(HOME_PATH);
     } catch (error: unknown) {
       setSubmitError(submitErrorMessage(error));
@@ -72,8 +75,8 @@ export function RegisterForm() {
         error={errors.password?.message}
         {...register('password')}
       />
-      <Button type="submit" size="lg" disabled={isSubmitting}>
-        {isSubmitting ? 'Creating account…' : 'Create account'}
+      <Button type="submit" size="lg" disabled={isSubmitting || done}>
+        {isSubmitting || done ? 'Creating account…' : 'Create account'}
       </Button>
       <p className="text-center text-sm text-muted-foreground">
         Already have an account?{' '}

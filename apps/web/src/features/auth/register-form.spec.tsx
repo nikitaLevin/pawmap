@@ -67,6 +67,18 @@ describe('RegisterForm', () => {
     });
   });
 
+  it('stays locked after the account was created, so a second click cannot register twice', async () => {
+    const { api, user } = setup();
+
+    await fill(user, {});
+    await vi.waitFor(() => {
+      expect(router.replace).toHaveBeenCalled();
+    });
+
+    expect(screen.getByRole('button', { name: /creating account/i })).toBeDisabled();
+    expect(api.register).toHaveBeenCalledOnce();
+  });
+
   it('shows the API’s message for a taken email', async () => {
     const { user } = setup({
       register: vi.fn(() =>
