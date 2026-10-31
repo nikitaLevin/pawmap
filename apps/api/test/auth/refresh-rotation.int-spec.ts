@@ -14,6 +14,7 @@ import {
   uniqueEmail,
   withRefreshCookie,
 } from '../support/auth-client.js';
+import { travelPastRefreshGrace } from '../support/clock.js';
 import { started } from '../support/started.js';
 import { createTestApp, type HttpApp } from '../support/test-app.js';
 import { createTestDatabase, type TestDatabase } from '../support/test-database.js';
@@ -21,6 +22,7 @@ import { createTestDatabase, type TestDatabase } from '../support/test-database.
 interface TokenRow {
   readonly family_id: string;
   readonly revoked_at: Date | null;
+  readonly grace_used_at: Date | null;
 }
 
 describe('refresh rotation transactions against real Postgres', () => {
@@ -33,7 +35,7 @@ describe('refresh rotation transactions against real Postgres', () => {
     return http()
       .get(DataSource)
       .query<TokenRow[]>(
-        `SELECT t.family_id, t.revoked_at FROM refresh_tokens t
+        `SELECT t.family_id, t.revoked_at, t.grace_used_at FROM refresh_tokens t
          JOIN users u ON u.id = t.user_id WHERE u.email = $1`,
         [email],
       );
@@ -59,6 +61,7 @@ describe('refresh rotation transactions against real Postgres', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   // F3: clean up only what was created, so a failing beforeAll reports its own error.
@@ -98,6 +101,7 @@ describe('refresh rotation transactions against real Postgres', () => {
   it('keeps the family revoked after reuse, although the request fails', async () => {
     const { email, refreshToken: first } = await registerUser(http());
     await refresh(http(), first);
+    travelPastRefreshGrace();
 
     const reuse = await refresh(http(), first);
 
@@ -107,22 +111,72 @@ describe('refresh rotation transactions against real Postgres', () => {
     expect(tokens.every((token) => token.revoked_at !== null)).toBe(true);
   });
 
-  it('never leaves two live tokens when the same token is refreshed concurrently', async () => {
-    const { email, refreshToken } = await registerUser(http());
+  describe('grace window for a just-rotated token (F8)', () => {
+    it('gives a re-presented token a new token in the same family, and both stay usable', async () => {
+      const { email, refreshToken: first } = await registerUser(http());
+      const winner = refreshTokenFrom(await refresh(http(), first));
 
-    const responses = await Promise.all([
-      refresh(http(), refreshToken),
-      refresh(http(), refreshToken),
-    ]);
+      const graced = await refresh(http(), first);
 
-    // The row lock serialises the two: one rotates, the other then counts as reuse.
-    expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
-    const live = (await tokensOf(email)).filter((token) => token.revoked_at === null);
-    expect(live).toEqual([]);
-    const winner = responses.find((response) => response.status === 200);
-    expect(
-      winner === undefined ? 0 : (await refresh(http(), refreshTokenFrom(winner))).status,
-    ).toBe(401);
+      expect(graced.status).toBe(200);
+      const tokens = await tokensOf(email);
+      expect(new Set(tokens.map((token) => token.family_id)).size).toBe(1);
+      expect(tokens.filter((token) => token.revoked_at === null)).toHaveLength(2);
+      expect((await refresh(http(), winner)).status).toBe(200);
+      expect((await refresh(http(), refreshTokenFrom(graced))).status).toBe(200);
+    });
+
+    it('revokes the family on a third presentation of the same token', async () => {
+      const { email, refreshToken: first } = await registerUser(http());
+      await refresh(http(), first);
+      await refresh(http(), first);
+
+      const third = await refresh(http(), first);
+
+      expect(third.status).toBe(401);
+      expect((await tokensOf(email)).filter((token) => token.revoked_at === null)).toEqual([]);
+    });
+
+    it('revokes the family when the token is re-presented after the window', async () => {
+      const { email, refreshToken: first } = await registerUser(http());
+      const winner = refreshTokenFrom(await refresh(http(), first));
+      travelPastRefreshGrace();
+
+      const late = await refresh(http(), first);
+
+      expect(late.status).toBe(401);
+      expect((await refresh(http(), winner)).status).toBe(401);
+      expect((await tokensOf(email)).filter((token) => token.revoked_at === null)).toEqual([]);
+    });
+
+    it('lets two concurrent refreshes of one token both succeed (two tabs on load)', async () => {
+      const { email, refreshToken } = await registerUser(http());
+
+      const responses = await Promise.all([
+        refresh(http(), refreshToken),
+        refresh(http(), refreshToken),
+      ]);
+
+      // The row lock serialises the two: one rotates, the other gets the grace.
+      expect(responses.map((response) => response.status)).toEqual([200, 200]);
+      expect((await tokensOf(email)).filter((token) => token.revoked_at === null)).toHaveLength(2);
+    });
+
+    it('grants at most one grace when the same token is refreshed concurrently', async () => {
+      const { email, refreshToken } = await registerUser(http());
+
+      const responses = await Promise.all([
+        refresh(http(), refreshToken),
+        refresh(http(), refreshToken),
+        refresh(http(), refreshToken),
+      ]);
+
+      // Rotation, grace, then reuse: the third revokes the family, whatever the order.
+      expect(responses.map((response) => response.status).sort()).toEqual([200, 200, 401]);
+      const tokens = await tokensOf(email);
+      expect(tokens.filter((token) => token.grace_used_at !== null)).toHaveLength(1);
+      expect(tokens.filter((token) => token.revoked_at === null)).toEqual([]);
+    });
   });
 
   it('leaves no live token when logout races a refresh of the same session', async () => {

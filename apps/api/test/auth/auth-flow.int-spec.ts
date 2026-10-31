@@ -4,7 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { apiFailureSchema, apiSuccessSchema } from '@pawmap/shared-types';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import {
@@ -21,6 +21,7 @@ import {
   withRefreshCookie,
 } from '../support/auth-client.js';
 import { deriveJwtKeys } from '../../src/modules/auth/jwt-keys.js';
+import { travelPastRefreshGrace } from '../support/clock.js';
 import { testJwtPrivateKey } from '../support/jwt-keys.js';
 import { started } from '../support/started.js';
 import { createTestApp, type HttpApp } from '../support/test-app.js';
@@ -53,6 +54,10 @@ describe('auth over REST against real Postgres and Redis', () => {
       redisUrl: inject('redisUrl'),
       controllers: [ProtectedTestController],
     });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   // F3: clean up only what was created, so a failing beforeAll reports its own error.
@@ -280,9 +285,10 @@ describe('auth over REST against real Postgres and Redis', () => {
       expect(refreshSetCookie(response)).toMatch(/Expires=Thu, 01 Jan 1970/);
     });
 
-    it('revokes the whole family when a rotated token is reused', async () => {
+    it('revokes the whole family when a rotated token is reused after the grace window', async () => {
       const { refreshToken: first } = await registerUser(http());
       const second = refreshTokenFrom(await refresh(http(), first));
+      travelPastRefreshGrace();
 
       const reuse = await refresh(http(), first);
       const afterReuse = await refresh(http(), second);

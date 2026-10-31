@@ -7,6 +7,7 @@ import { type TransactionRunner } from '../../infra/db/transaction-runner.js';
 import { type NewRefreshToken, type RefreshToken } from './refresh-token.js';
 import {
   hashRefreshToken,
+  REFRESH_REUSE_GRACE_MS,
   REFRESH_TOKEN_TTL_MS,
   RefreshTokenService,
 } from './refresh-token.service.js';
@@ -18,7 +19,6 @@ const MANAGER = { tag: 'transaction' } as unknown as EntityManager;
 
 interface StoredToken extends RefreshToken {
   readonly tokenHash: string;
-  readonly replacedById: string | null;
 }
 
 /** In-memory stand-in with the same semantics as the TypeORM repository. */
@@ -28,7 +28,10 @@ class FakeRefreshTokensRepository implements RefreshTokensRepository {
 
   insert(token: NewRefreshToken, manager?: EntityManager): Promise<void> {
     this.managers.push(manager);
-    this.rows = [...this.rows, { ...token, revokedAt: null, replacedById: null }];
+    this.rows = [
+      ...this.rows,
+      { ...token, revokedAt: null, replacedById: null, graceUsedAt: null },
+    ];
     return Promise.resolve();
   }
 
@@ -43,6 +46,19 @@ class FakeRefreshTokensRepository implements RefreshTokensRepository {
       row.id === id ? { ...row, revokedAt: at, replacedById } : row,
     );
     return Promise.resolve();
+  }
+
+  markGraceUsed(id: string, at: Date, manager: EntityManager): Promise<void> {
+    this.managers.push(manager);
+    this.rows = this.rows.map((row) => (row.id === id ? { ...row, graceUsedAt: at } : row));
+    return Promise.resolve();
+  }
+
+  hasLiveToken(familyId: string, manager: EntityManager): Promise<boolean> {
+    this.managers.push(manager);
+    return Promise.resolve(
+      this.rows.some((row) => row.familyId === familyId && row.revokedAt === null),
+    );
   }
 
   revokeFamily(familyId: string, at: Date, manager: EntityManager): Promise<void> {
@@ -149,10 +165,15 @@ describe('RefreshTokenService', () => {
       expect(repository.live()).toHaveLength(1);
     });
 
-    describe('when an already rotated token is presented again (reuse)', () => {
+    describe('when a rotated token is presented again after the grace window (reuse)', () => {
+      async function rotateThenWaitOutGrace(token: string): Promise<void> {
+        await service.rotate(token);
+        vi.setSystemTime(NOW.getTime() + REFRESH_REUSE_GRACE_MS);
+      }
+
       it('revokes every token in the family, including the newest one', async () => {
         const first = await service.issue(USER_ID);
-        await service.rotate(first.token);
+        await rotateThenWaitOutGrace(first.token);
 
         await expect(service.rotate(first.token)).rejects.toThrow(UnauthenticatedError);
 
@@ -162,7 +183,7 @@ describe('RefreshTokenService', () => {
       it('leaves the user’s other families (other devices) alone', async () => {
         const phone = await service.issue(USER_ID);
         const laptop = await service.issue(USER_ID);
-        await service.rotate(phone.token);
+        await rotateThenWaitOutGrace(phone.token);
 
         await expect(service.rotate(phone.token)).rejects.toThrow(UnauthenticatedError);
 
@@ -172,7 +193,7 @@ describe('RefreshTokenService', () => {
       it('logs a security warning that names the family but not the token', async () => {
         const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
         const first = await service.issue(USER_ID);
-        await service.rotate(first.token);
+        await rotateThenWaitOutGrace(first.token);
 
         await expect(service.rotate(first.token)).rejects.toThrow(UnauthenticatedError);
 
@@ -180,6 +201,55 @@ describe('RefreshTokenService', () => {
         const [message] = warn.mock.calls[0] ?? [];
         expect(JSON.stringify(message)).toContain(first.familyId);
         expect(JSON.stringify(message)).not.toContain(first.token);
+      });
+    });
+
+    describe('when a rotated token is presented again inside the grace window (F8)', () => {
+      const JUST_INSIDE = REFRESH_REUSE_GRACE_MS - 1;
+
+      it('issues a new sibling token in the same family and keeps the family alive', async () => {
+        const first = await service.issue(USER_ID);
+        const winner = await service.rotate(first.token);
+        vi.setSystemTime(NOW.getTime() + JUST_INSIDE);
+
+        const sibling = await service.rotate(first.token);
+
+        expect(sibling.userId).toBe(USER_ID);
+        expect(sibling.token.familyId).toBe(first.familyId);
+        expect(sibling.token.token).not.toBe(winner.token.token);
+        expect(repository.live().map((row) => row.tokenHash).sort()).toEqual(
+          [hashRefreshToken(winner.token.token), hashRefreshToken(sibling.token.token)].sort(),
+        );
+      });
+
+      it('allows only one grace per token: a third presentation revokes the family', async () => {
+        const first = await service.issue(USER_ID);
+        await service.rotate(first.token);
+        await service.rotate(first.token);
+
+        await expect(service.rotate(first.token)).rejects.toThrow(UnauthenticatedError);
+
+        expect(repository.live()).toEqual([]);
+      });
+
+      it('does not log a reuse warning for the grace', async () => {
+        const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        const first = await service.issue(USER_ID);
+        await service.rotate(first.token);
+
+        await service.rotate(first.token);
+
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('does not revive a family that was revoked (logout) since the rotation', async () => {
+        const first = await service.issue(USER_ID);
+        const winner = await service.rotate(first.token);
+        await service.revokeFamilyOf(winner.token.token);
+
+        await expect(service.rotate(first.token)).rejects.toThrow(UnauthenticatedError);
+
+        expect(repository.live()).toEqual([]);
       });
     });
 
