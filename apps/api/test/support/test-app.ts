@@ -16,16 +16,19 @@ export interface TestAppOptions {
   readonly redisUrl: string;
   /** Test-only controllers mounted next to the app's, e.g. a route behind `JwtAuthGuard`. */
   readonly controllers?: readonly Type[];
+  /** Simulates running on Fly, which sets `FLY_APP_NAME` on every machine. */
+  readonly flyAppName?: string;
 }
 
 /** A validated test env: real connection URLs, a throwaway signing key, silent logs. */
-export function testEnv({ databaseUrl, redisUrl }: TestAppOptions): Env {
+export function testEnv({ databaseUrl, redisUrl, flyAppName }: TestAppOptions): Env {
   return parseEnv({
     NODE_ENV: 'test',
     LOG_LEVEL: 'silent',
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
     JWT_PRIVATE_KEY: testJwtPrivateKey(),
+    FLY_APP_NAME: flyAppName,
   });
 }
 

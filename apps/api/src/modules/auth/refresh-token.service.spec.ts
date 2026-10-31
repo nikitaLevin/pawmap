@@ -74,6 +74,21 @@ class FakeRefreshTokensRepository implements RefreshTokensRepository {
     );
   }
 
+  revokeSiblings(
+    parentId: string,
+    exceptId: string,
+    at: Date,
+    manager: EntityManager,
+  ): Promise<void> {
+    this.managers.push(manager);
+    this.rows = this.rows.map((row) =>
+      row.parentId === parentId && row.id !== exceptId && row.revokedAt === null
+        ? { ...row, revokedAt: at }
+        : row,
+    );
+    return Promise.resolve();
+  }
+
   revokeFamily(familyId: string, at: Date, manager: EntityManager): Promise<void> {
     this.managers.push(manager);
     this.rows = this.rows.map((row) =>
@@ -267,6 +282,47 @@ describe('RefreshTokenService', () => {
         await service.revokeFamilyOf(winner.token.token);
 
         await expect(service.rotate(first.token)).rejects.toThrow(UnauthenticatedError);
+
+        expect(repository.live()).toEqual([]);
+      });
+    });
+
+    describe('when one child of a graced token is rotated (F8 follow-up)', () => {
+      async function graced(): Promise<{
+        readonly successor: string;
+        readonly sibling: string;
+      }> {
+        const first = await service.issue(USER_ID);
+        const successor = await service.rotate(first.token);
+        const sibling = await service.rotate(first.token);
+        return { successor: successor.token.token, sibling: sibling.token.token };
+      }
+
+      it('revokes the grace sibling when the successor is rotated', async () => {
+        const { successor } = await graced();
+
+        const next = await service.rotate(successor);
+
+        expect(repository.live().map((row) => row.tokenHash)).toEqual([
+          hashRefreshToken(next.token.token),
+        ]);
+      });
+
+      it('revokes the successor when the grace sibling is rotated', async () => {
+        const { sibling } = await graced();
+
+        const next = await service.rotate(sibling);
+
+        expect(repository.live().map((row) => row.tokenHash)).toEqual([
+          hashRefreshToken(next.token.token),
+        ]);
+      });
+
+      it('treats the revoked sibling as reuse afterwards, which revokes the family', async () => {
+        const { successor, sibling } = await graced();
+        await service.rotate(successor);
+
+        await expect(service.rotate(sibling)).rejects.toThrow(UnauthenticatedError);
 
         expect(repository.live()).toEqual([]);
       });

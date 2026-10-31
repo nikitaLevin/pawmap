@@ -50,6 +50,18 @@ export class RefreshTokenEntity {
   @JoinColumn({ name: 'replaced_by_id' })
   replacedBy!: Relation<RefreshTokenEntity> | null;
 
+  /**
+   * The token this one was rotated or graced from. A graced token has two children; rotating
+   * either revokes the other (F8).
+   */
+  @Index()
+  @Column('uuid', { nullable: true })
+  parentId!: string | null;
+
+  @ManyToOne(() => RefreshTokenEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'parent_id' })
+  parent!: Relation<RefreshTokenEntity> | null;
+
   /** Set when a re-presentation inside the grace window got a sibling; allowed once (F8). */
   @Column('timestamptz', { nullable: true })
   graceUsedAt!: Date | null;

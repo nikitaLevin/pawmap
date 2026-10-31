@@ -4,6 +4,9 @@ import { type Metadata, type Viewport } from 'next';
 import { DM_Sans } from 'next/font/google';
 import { type ReactNode } from 'react';
 
+import { SerwistProvider } from '@serwist/turbopack/react';
+
+import { AuthProvider } from '@/features/auth/auth-provider';
 import { ThemeProvider } from '@/shared/theme/theme-provider';
 import { Toaster } from '@/shared/ui/toaster';
 
@@ -33,10 +36,13 @@ export default function RootLayout({ children }: RootLayoutProps) {
     // next-themes sets the `dark` class before React hydrates, so the attribute differs on purpose.
     <html lang="en" className={dmSans.variable} suppressHydrationWarning>
       <body className="min-h-dvh">
-        <ThemeProvider>
-          {children}
-          <Toaster />
-        </ThemeProvider>
+        {/* Off in development, so the service worker never serves stale dev builds. */}
+        <SerwistProvider swUrl="/serwist/sw.js" disable={process.env.NODE_ENV === 'development'}>
+          <ThemeProvider>
+            <AuthProvider>{children}</AuthProvider>
+            <Toaster />
+          </ThemeProvider>
+        </SerwistProvider>
       </body>
     </html>
   );

@@ -16,3 +16,15 @@ describe('HomePage', () => {
     expect(screen.getByText(/find other dog owners nearby/i)).toBeInTheDocument();
   });
 });
+
+describe('HomePage links', () => {
+  it('offers to create an account or log in', () => {
+    render(<HomePage />);
+
+    expect(screen.getByRole('link', { name: 'Create an account' })).toHaveAttribute(
+      'href',
+      '/register',
+    );
+    expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
+  });
+});

@@ -45,6 +45,17 @@ type RotationOutcome =
   | { readonly kind: 'reused'; readonly stored: RefreshToken }
   | { readonly kind: 'invalid' };
 
+/** Who a new token belongs to and where it comes from. */
+interface TokenLineage {
+  readonly userId: string;
+  readonly familyId: string;
+  readonly parentId: string | null;
+}
+
+function childOf(parent: RefreshToken): TokenLineage {
+  return { userId: parent.userId, familyId: parent.familyId, parentId: parent.id };
+}
+
 export function hashRefreshToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
@@ -70,7 +81,7 @@ export class RefreshTokenService {
 
   /** Starts a new family (a login or registration), inside `manager`'s transaction if given. */
   async issue(userId: string, manager?: EntityManager): Promise<IssuedRefreshToken> {
-    return (await this.store(userId, uuidv7(), manager)).issued;
+    return (await this.store({ userId, familyId: uuidv7(), parentId: null }, manager)).issued;
   }
 
   /** Throws {@link UnauthenticatedError} for an unknown, expired, revoked or reused token. */
@@ -135,8 +146,13 @@ export class RefreshTokenService {
     if (stored.expiresAt <= now) {
       return { kind: 'invalid' };
     }
-    const next = await this.store(stored.userId, stored.familyId, manager);
+    const next = await this.store(childOf(stored), manager);
     await this.tokens.markReplaced(stored.id, next.id, now, manager);
+    if (stored.parentId !== null) {
+      // The parent was graced: its other child is no longer needed by the client that rotated
+      // this one, and a thief holding it is caught as soon as they present it (F8).
+      await this.tokens.revokeSiblings(stored.parentId, stored.id, now, manager);
+    }
     return { kind: 'rotated', result: { userId: stored.userId, token: next.issued } };
   }
 
@@ -147,7 +163,7 @@ export class RefreshTokenService {
     manager: EntityManager,
   ): Promise<RotationOutcome> {
     if (await this.isGraceEligible(stored, now, manager)) {
-      const sibling = await this.store(stored.userId, stored.familyId, manager);
+      const sibling = await this.store(childOf(stored), manager);
       await this.tokens.markGraceUsed(stored.id, now, manager);
       return { kind: 'rotated', result: { userId: stored.userId, token: sibling.issued } };
     }
@@ -174,18 +190,14 @@ export class RefreshTokenService {
     return this.tokens.hasLiveToken(stored.familyId, manager);
   }
 
-  private async store(
-    userId: string,
-    familyId: string,
-    manager?: EntityManager,
-  ): Promise<StoredToken> {
+  private async store(lineage: TokenLineage, manager?: EntityManager): Promise<StoredToken> {
     const token = randomBytes(REFRESH_TOKEN_BYTES).toString('base64url');
     const id = uuidv7();
     const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS);
     await this.tokens.insert(
-      { id, userId, familyId, tokenHash: hashRefreshToken(token), expiresAt },
+      { ...lineage, id, tokenHash: hashRefreshToken(token), expiresAt },
       manager,
     );
-    return { id, issued: { token, familyId, expiresAt } };
+    return { id, issued: { token, familyId: lineage.familyId, expiresAt } };
   }
 }

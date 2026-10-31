@@ -130,3 +130,15 @@ describe('parseEnv', () => {
     expect(env).toEqual({ DATABASE_URL: VALID_SOURCE.DATABASE_URL });
   });
 });
+
+describe('parseEnv FLY_APP_NAME', () => {
+  it('is set by Fly on every machine and read as is', () => {
+    expect(parseEnv({ ...VALID_SOURCE, FLY_APP_NAME: 'pawmap-api' }).FLY_APP_NAME).toBe(
+      'pawmap-api',
+    );
+  });
+
+  it('is absent off Fly (local development, compose, tests)', () => {
+    expect(parseEnv(VALID_SOURCE).FLY_APP_NAME).toBeUndefined();
+  });
+});

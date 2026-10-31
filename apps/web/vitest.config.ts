@@ -11,7 +11,15 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.spec.{ts,tsx}', 'src/app/layout.tsx'],
+      // Framework glue that only runs in a browser or at build time; covered by E2E (PLAN §10.1).
+      exclude: [
+        'src/**/*.spec.{ts,tsx}',
+        'src/app/layout.tsx',
+        'src/app/sw.ts',
+        'src/app/icon.tsx',
+        'src/app/apple-icon.tsx',
+        'src/app/serwist/**',
+      ],
       thresholds: { lines: 70, branches: 70 },
     },
   },
