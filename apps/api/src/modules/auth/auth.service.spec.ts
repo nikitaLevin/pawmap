@@ -1,18 +1,25 @@
 import { type EntityManager } from 'typeorm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ConflictError, UnauthenticatedError } from '../../common/errors/domain-error.js';
+import {
+  ConflictError,
+  RateLimitedError,
+  UnauthenticatedError,
+} from '../../common/errors/domain-error.js';
 import { type TransactionRunner } from '../../infra/db/transaction-runner.js';
 import { type NewUser, type User, type UserCredentials } from '../users/user.js';
 import { type UsersRepository } from '../users/users.repository.js';
 import { type AccessTokenService } from './access-token.js';
 import { AuthService } from './auth.service.js';
+import { type LoginAttemptLimiter } from './login-attempt-limiter.js';
 import { type PasswordHasher } from './password-hasher.js';
 import { type IssuedRefreshToken, type RefreshTokenService } from './refresh-token.service.js';
 
 const MANAGER = { tag: 'transaction' } as unknown as EntityManager;
 const USER_ID = '0192f5a0-0000-7000-8000-000000000001';
 const EXPIRES_AT = new Date('2026-11-30T12:00:00.000Z');
+
+const CLIENT_IP = '203.0.113.7';
 
 const REGISTER = { email: 'alex@example.com', password: 'correct horse', displayName: 'Alex' };
 
@@ -76,6 +83,11 @@ describe('AuthService', () => {
     rotate: ReturnType<typeof vi.fn>;
     revokeFamilyOf: ReturnType<typeof vi.fn>;
   };
+  let limiter: {
+    assertAllowed: ReturnType<typeof vi.fn>;
+    recordFailure: ReturnType<typeof vi.fn>;
+    recordSuccess: ReturnType<typeof vi.fn>;
+  };
   let service: AuthService;
 
   beforeEach(() => {
@@ -87,12 +99,18 @@ describe('AuthService', () => {
       revokeFamilyOf: vi.fn(() => Promise.resolve()),
     };
     const transactions: TransactionRunner = { run: (work) => work(MANAGER) };
+    limiter = {
+      assertAllowed: vi.fn(() => Promise.resolve()),
+      recordFailure: vi.fn(() => Promise.resolve()),
+      recordSuccess: vi.fn(() => Promise.resolve()),
+    };
     service = new AuthService(
       users,
       hasher,
       accessTokens,
       refreshTokens as unknown as RefreshTokenService,
       transactions,
+      limiter as unknown as LoginAttemptLimiter,
     );
   });
 
@@ -142,7 +160,10 @@ describe('AuthService', () => {
     });
 
     it('returns a session for the right password', async () => {
-      const result = await service.login({ email: REGISTER.email, password: REGISTER.password });
+      const result = await service.login(
+        { email: REGISTER.email, password: REGISTER.password },
+        CLIENT_IP,
+      );
 
       expect(result.session.user.id).toBe(USER_ID);
       expect(result.refreshToken.token).toBe('refresh-1');
@@ -150,20 +171,54 @@ describe('AuthService', () => {
 
     it('rejects a wrong password with a generic message', async () => {
       await expect(
-        service.login({ email: REGISTER.email, password: 'wrong password' }),
+        service.login({ email: REGISTER.email, password: 'wrong password' }, CLIENT_IP),
       ).rejects.toThrow(new UnauthenticatedError('Invalid email or password'));
     });
 
     it('rejects an unknown email with the same message, after hashing anyway', async () => {
       await expect(
-        service.login({ email: 'nobody@example.com', password: REGISTER.password }),
+        service.login({ email: 'nobody@example.com', password: REGISTER.password }, CLIENT_IP),
       ).rejects.toThrow(new UnauthenticatedError('Invalid email or password'));
       expect(verifyPassword).toHaveBeenCalledWith(null, REGISTER.password);
     });
 
+    it('counts a wrong password as a failed attempt for this client and account', async () => {
+      await expect(
+        service.login({ email: REGISTER.email, password: 'wrong password' }, CLIENT_IP),
+      ).rejects.toThrow(UnauthenticatedError);
+
+      expect(limiter.recordFailure).toHaveBeenCalledWith(REGISTER.email, CLIENT_IP);
+      expect(limiter.recordSuccess).not.toHaveBeenCalled();
+    });
+
+    it('counts an unknown email as a failure too, so limits do not reveal which accounts exist', async () => {
+      await expect(
+        service.login({ email: 'nobody@example.com', password: 'x' }, CLIENT_IP),
+      ).rejects.toThrow(UnauthenticatedError);
+
+      expect(limiter.recordFailure).toHaveBeenCalledWith('nobody@example.com', CLIENT_IP);
+    });
+
+    it('resets the client’s failure count after a successful login', async () => {
+      await service.login({ email: REGISTER.email, password: REGISTER.password }, CLIENT_IP);
+
+      expect(limiter.recordSuccess).toHaveBeenCalledWith(REGISTER.email, CLIENT_IP);
+      expect(limiter.recordFailure).not.toHaveBeenCalled();
+    });
+
+    it('refuses a blocked client with RATE_LIMITED before checking the password', async () => {
+      limiter.assertAllowed.mockRejectedValueOnce(new RateLimitedError());
+
+      await expect(
+        service.login({ email: REGISTER.email, password: REGISTER.password }, CLIENT_IP),
+      ).rejects.toThrow(RateLimitedError);
+      expect(verifyPassword).not.toHaveBeenCalled();
+      expect(refreshTokens.issue).not.toHaveBeenCalled();
+    });
+
     it('issues no refresh token when the password is wrong', async () => {
       await expect(
-        service.login({ email: REGISTER.email, password: 'wrong password' }),
+        service.login({ email: REGISTER.email, password: 'wrong password' }, CLIENT_IP),
       ).rejects.toThrow(UnauthenticatedError);
       expect(refreshTokens.issue).not.toHaveBeenCalled();
     });

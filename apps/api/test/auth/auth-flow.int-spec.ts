@@ -325,18 +325,38 @@ describe('auth over REST against real Postgres and Redis', () => {
   });
 
   describe('throttling (Redis storage)', () => {
-    it('limits login attempts per email, even from different addresses', async () => {
+    it('does not count successful logins against the account', async () => {
       const { email } = await registerUser(http());
-      const attempt = (): request.Test =>
-        post(http(), '/auth/login', uniqueIp()).send({ email, password: 'wrong-password' });
 
       const statuses: number[] = [];
-      for (let i = 0; i < 6; i += 1) {
-        statuses.push((await attempt()).status);
+      for (let i = 0; i < 7; i += 1) {
+        statuses.push(
+          (await post(http(), '/auth/login').send({ email, password: PASSWORD })).status,
+        );
       }
 
-      expect(statuses.slice(0, 5)).toEqual([401, 401, 401, 401, 401]);
-      expect(statuses[5]).toBe(429);
+      expect(statuses).toEqual([200, 200, 200, 200, 200, 200, 200]);
+    });
+
+    it('blocks a client after repeated wrong passwords, while the owner can still log in elsewhere', async () => {
+      const { email } = await registerUser(http());
+      const attacker = uniqueIp();
+      for (let i = 0; i < 5; i += 1) {
+        await post(http(), '/auth/login', attacker).send({ email, password: 'wrong-password' });
+      }
+
+      const blocked = await post(http(), '/auth/login', attacker).send({
+        email,
+        password: PASSWORD,
+      });
+      const owner = await post(http(), '/auth/login', uniqueIp()).send({
+        email,
+        password: PASSWORD,
+      });
+
+      expect(blocked.status).toBe(429);
+      expect(errorCode(blocked.body)).toBe('RATE_LIMITED');
+      expect(owner.status).toBe(200);
     });
 
     it('limits login attempts per address, across emails, with RATE_LIMITED and Retry-After', async () => {

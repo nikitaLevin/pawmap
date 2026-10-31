@@ -39,6 +39,10 @@ function asResponse(res: FakeResponse): Response {
   return res as unknown as Response;
 }
 
+function requestFrom(ip: string): Request {
+  return { headers: { 'fly-client-ip': ip }, cookies: {} } as unknown as Request;
+}
+
 function requestWithCookie(token?: string): Request {
   return { cookies: token === undefined ? {} : { [REFRESH_COOKIE_NAME]: token } } as Request;
 }
@@ -78,11 +82,27 @@ describe('AuthController', () => {
     );
   });
 
+  it('login passes the client address on for the failed-attempt limit', async () => {
+    const res = response();
+
+    await controller.login(
+      { email: 'alex@example.com', password: 'correct horse' },
+      requestFrom('203.0.113.7'),
+      asResponse(res),
+    );
+
+    expect(auth.login).toHaveBeenCalledWith(
+      { email: 'alex@example.com', password: 'correct horse' },
+      '203.0.113.7',
+    );
+  });
+
   it('login sets the refresh cookie', async () => {
     const res = response();
 
     await controller.login(
       { email: 'alex@example.com', password: 'correct horse' },
+      requestFrom('203.0.113.7'),
       asResponse(res),
     );
 

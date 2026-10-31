@@ -1,6 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
 import { ApiBody, ApiCookieAuth, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { hours, minutes, Throttle } from '@nestjs/throttler';
+import { hours, minutes, SkipThrottle, Throttle } from '@nestjs/throttler';
 import {
   type AuthSession,
   authSessionSchema,
@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { UnauthenticatedError } from '../../common/errors/domain-error.js';
 import { openApiEnvelope, OPENAPI_FAILURE, openApiInput } from '../../common/http/openapi.js';
 import { EMAIL_THROTTLER, IP_THROTTLER } from '../../common/throttling/throttling.module.js';
+import { clientIp } from '../../common/throttling/trackers.js';
 import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe.js';
 import { AuthService } from './auth.service.js';
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './refresh-cookie.js';
@@ -22,12 +23,12 @@ import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './refre
 const SESSION = openApiEnvelope(authSessionSchema);
 const NO_DATA = openApiEnvelope(z.null());
 
-/** Brute-force limits (PLAN §5.2): per address, and per account for login. */
+/**
+ * Request limits per address (PLAN §5.2). Login's per-account limit counts failed attempts only,
+ * so it lives in `LoginAttemptLimiter` instead of the request-counting `email` throttler.
+ */
 const REGISTER_LIMIT = { [IP_THROTTLER]: { limit: 5, ttl: hours(1) } };
-const LOGIN_LIMIT = {
-  [IP_THROTTLER]: { limit: 10, ttl: minutes(1) },
-  [EMAIL_THROTTLER]: { limit: 5, ttl: minutes(15) },
-};
+const LOGIN_LIMIT = { [IP_THROTTLER]: { limit: 10, ttl: minutes(1) } };
 const REFRESH_LIMIT = { [IP_THROTTLER]: { limit: 30, ttl: minutes(1) } };
 
 /**
@@ -57,14 +58,16 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @Throttle(LOGIN_LIMIT)
+  @SkipThrottle({ [EMAIL_THROTTLER]: true })
   @ApiBody({ schema: openApiInput(loginInputSchema) })
   @ApiResponse({ status: HttpStatus.OK, schema: SESSION })
   @ApiResponse({ status: HttpStatus.UNAUTHORIZED, schema: OPENAPI_FAILURE })
   async login(
     @Body(new ZodValidationPipe(loginInputSchema)) input: LoginInput,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthSession> {
-    const result = await this.auth.login(input);
+    const result = await this.auth.login(input, clientIp(req));
     setRefreshCookie(res, result.refreshToken);
     return result.session;
   }

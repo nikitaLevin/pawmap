@@ -13,6 +13,7 @@ Guidance for AI assistants and contributors working in this repository.
 | 0001 | Drizzle | Superseded by 0002 |
 | 0002 | TypeORM | Accepted |
 | 0003 | Next.js App Router PWA | Accepted |
+| 0004 | Own Redis throttler storage and zod → OpenAPI until Nest 12 support | Accepted (interim) |
 
 MVP features: auth (with email verification and password reset), owner and dog profiles, friend requests (also from map markers), walk mode with a live map, 1:1 messages between friends, block and report, a minimal admin API for reports, GDPR export and account deletion.
 

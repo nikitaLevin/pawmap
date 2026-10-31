@@ -6,6 +6,7 @@ import { TRANSACTION_RUNNER, type TransactionRunner } from '../../infra/db/trans
 import { type User } from '../users/user.js';
 import { USERS_REPOSITORY, type UsersRepository } from '../users/users.repository.js';
 import { AccessTokenService } from './access-token.js';
+import { LOGIN_ATTEMPT_LIMITER, type LoginAttemptLimiter } from './login-attempt-limiter.js';
 import { PASSWORD_HASHER, type PasswordHasher } from './password-hasher.js';
 import { type IssuedRefreshToken, RefreshTokenService } from './refresh-token.service.js';
 
@@ -26,6 +27,7 @@ export class AuthService {
     private readonly accessTokens: AccessTokenService,
     private readonly refreshTokens: RefreshTokenService,
     @Inject(TRANSACTION_RUNNER) private readonly transactions: TransactionRunner,
+    @Inject(LOGIN_ATTEMPT_LIMITER) private readonly loginAttempts: LoginAttemptLimiter,
   ) {}
 
   /** Creates the account and its first session atomically: no user without a session. */
@@ -41,12 +43,16 @@ export class AuthService {
     return { session: await this.sessionFor(user), refreshToken };
   }
 
-  async login(input: LoginInput): Promise<AuthResult> {
+  async login(input: LoginInput, clientIp: string): Promise<AuthResult> {
+    // Checked before the password, so a blocked client learns nothing from the answer.
+    await this.loginAttempts.assertAllowed(input.email, clientIp);
     const credentials = await this.users.findCredentialsByEmail(input.email);
     const matches = await this.hasher.verify(credentials?.passwordHash ?? null, input.password);
     if (credentials === null || !matches) {
+      await this.loginAttempts.recordFailure(input.email, clientIp);
       throw new UnauthenticatedError(INVALID_CREDENTIALS);
     }
+    await this.loginAttempts.recordSuccess(input.email, clientIp);
     const refreshToken = await this.refreshTokens.issue(credentials.user.id);
     return { session: await this.sessionFor(credentials.user), refreshToken };
   }

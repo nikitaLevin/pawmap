@@ -11,6 +11,7 @@ import { AccessTokenService } from './access-token.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { deriveJwtKeys, JWT_KEYS } from './jwt-keys.js';
+import { LOGIN_ATTEMPT_LIMITER, RedisLoginAttemptLimiter } from './login-attempt-limiter.js';
 import { JwtStrategy } from './jwt.strategy.js';
 import { Argon2PasswordHasher, PASSWORD_HASHER } from './password-hasher.js';
 import { RefreshTokenEntity } from './refresh-token.entity.js';
@@ -36,6 +37,7 @@ import {
       useFactory: (env: Env) => deriveJwtKeys(env.JWT_PRIVATE_KEY),
     },
     { provide: PASSWORD_HASHER, useClass: Argon2PasswordHasher },
+    { provide: LOGIN_ATTEMPT_LIMITER, useClass: RedisLoginAttemptLimiter },
     { provide: REFRESH_TOKENS_REPOSITORY, useClass: TypeOrmRefreshTokensRepository },
     { provide: TRANSACTION_RUNNER, useClass: TypeOrmTransactionRunner },
     AccessTokenService,
