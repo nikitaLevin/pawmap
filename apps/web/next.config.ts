@@ -1,3 +1,4 @@
+import { withSerwist } from '@serwist/turbopack';
 import { type NextConfig } from 'next';
 
 import { buildRewrites, buildSecurityHeaders, resolveApiInternalUrl } from './src/config/http';
@@ -15,4 +16,5 @@ const nextConfig: NextConfig = {
     Promise.resolve(buildSecurityHeaders({ dev: process.env.NODE_ENV === 'development' })),
 };
 
-export default nextConfig;
+// Keeps esbuild (the service worker bundler) out of the server bundle.
+export default withSerwist(nextConfig);

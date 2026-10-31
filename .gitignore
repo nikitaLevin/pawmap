@@ -11,6 +11,8 @@ next-env.d.ts
 # tooling caches and reports
 .turbo/
 coverage/
+test-results/
+playwright-report/
 .eslintcache
 
 # env files (only .env.example is committed)

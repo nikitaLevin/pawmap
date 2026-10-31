@@ -12,3 +12,7 @@ allowBuilds:
   esbuild: false
   # swagger-ui-dist: install-time telemetry only.
   '@scarf/scarf': false
+overrides:
+  # One copy, so packages that peer on it are not duplicated: two serwist copies in the
+  # service worker bundle break its `instanceof Strategy` check and with it the offline page.
+  browserslist: 4.29.4
