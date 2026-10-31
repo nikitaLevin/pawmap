@@ -1,11 +1,74 @@
+import { generateKeyPairSync } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
+import { testJwtPrivateKey } from '../../test/support/jwt-keys.js';
 import { databaseEnvSchema, InvalidEnvError, parseEnv } from './env.js';
 
 const VALID_SOURCE = {
   DATABASE_URL: 'postgres://pawmap:pawmap@localhost:5432/pawmap',
   REDIS_URL: 'redis://localhost:6379',
+  JWT_PRIVATE_KEY: testJwtPrivateKey(),
 };
+
+function ecPrivateKey(): string {
+  return generateKeyPairSync('ec', {
+    namedCurve: 'P-256',
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  }).privateKey;
+}
+
+function rsaPrivateKey(modulusLength: number): string {
+  return generateKeyPairSync('rsa', {
+    modulusLength,
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+  }).privateKey;
+}
+
+describe('parseEnv JWT_PRIVATE_KEY', () => {
+  it('turns escaped \\n sequences into newlines, as single-line env values need', () => {
+    const escaped = VALID_SOURCE.JWT_PRIVATE_KEY.replaceAll('\n', '\\n');
+
+    const env = parseEnv({ ...VALID_SOURCE, JWT_PRIVATE_KEY: escaped });
+
+    expect(env.JWT_PRIVATE_KEY).toBe(VALID_SOURCE.JWT_PRIVATE_KEY);
+  });
+
+  it('is required', () => {
+    const { JWT_PRIVATE_KEY: _omitted, ...source } = VALID_SOURCE;
+
+    expect(() => parseEnv(source)).toThrow(/JWT_PRIVATE_KEY/);
+  });
+
+  it('rejects a value that is not a PEM private key', () => {
+    expect(() => parseEnv({ ...VALID_SOURCE, JWT_PRIVATE_KEY: 'not-a-key' })).toThrow(
+      /JWT_PRIVATE_KEY/,
+    );
+  });
+
+  it('rejects a non-RSA key, because access tokens are signed with RS256', () => {
+    expect(() => parseEnv({ ...VALID_SOURCE, JWT_PRIVATE_KEY: ecPrivateKey() })).toThrow(
+      /JWT_PRIVATE_KEY/,
+    );
+  });
+
+  it('rejects an RSA key shorter than 2048 bits', () => {
+    expect(() => parseEnv({ ...VALID_SOURCE, JWT_PRIVATE_KEY: rsaPrivateKey(1024) })).toThrow(
+      /JWT_PRIVATE_KEY/,
+    );
+  });
+
+  it('never echoes the key material in the error', () => {
+    const weakKey = rsaPrivateKey(1024);
+    const keyLine = weakKey.split('\n')[1] ?? '';
+
+    expect(() => parseEnv({ ...VALID_SOURCE, JWT_PRIVATE_KEY: weakKey })).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining(keyLine) as unknown }),
+    );
+  });
+});
 
 describe('parseEnv', () => {
   it('applies defaults when only the required connection URLs are set', () => {
@@ -36,7 +99,7 @@ describe('parseEnv', () => {
 
   it('names every missing variable in one error', () => {
     expect(() => parseEnv({})).toThrow(InvalidEnvError);
-    expect(() => parseEnv({})).toThrow(/DATABASE_URL[\s\S]*REDIS_URL/);
+    expect(() => parseEnv({})).toThrow(/DATABASE_URL[\s\S]*REDIS_URL[\s\S]*JWT_PRIVATE_KEY/);
   });
 
   it('rejects a database URL with a non-postgres scheme', () => {

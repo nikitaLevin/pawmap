@@ -1,8 +1,34 @@
+import { createPrivateKey } from 'node:crypto';
+
 import { z } from 'zod';
 
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 const DEFAULT_PORT = 3001;
 const MAX_PORT = 65_535;
+const MIN_RSA_MODULUS_BITS = 2048;
+
+/** Single-line env values (`.env`, CI) carry the PEM's newlines as `\n`. */
+function unescapeNewlines(value: string): string {
+  return value.replaceAll('\\n', '\n');
+}
+
+function isStrongRsaPrivateKey(pem: string): boolean {
+  try {
+    const key = createPrivateKey(pem);
+    const bits = key.asymmetricKeyDetails?.modulusLength ?? 0;
+    return key.asymmetricKeyType === 'rsa' && bits >= MIN_RSA_MODULUS_BITS;
+  } catch {
+    return false;
+  }
+}
+
+/** RS256 signing key for access tokens (PEM). The public key is derived from it. */
+const jwtPrivateKeySchema = z
+  .string()
+  .transform(unescapeNewlines)
+  .refine(isStrongRsaPrivateKey, {
+    message: `must be an RSA private key in PEM format, at least ${String(MIN_RSA_MODULUS_BITS)} bits`,
+  });
 
 /** API environment. Validated once at boot; the app refuses to start when it does not parse. */
 export const envSchema = z.object({
@@ -11,6 +37,7 @@ export const envSchema = z.object({
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  JWT_PRIVATE_KEY: jwtPrivateKeySchema,
 });
 
 /** The subset the TypeORM CLI needs, so migrations run without the rest of the app's config. */

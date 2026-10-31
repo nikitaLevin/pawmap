@@ -13,9 +13,11 @@ loadEnvFile();
 
 async function bootstrap(): Promise<void> {
   // Env is validated while the module graph is built, so a bad .env stops the boot here.
-  const app = configureApp(await NestFactory.create(AppModule, { bufferLogs: true }));
+  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const env = app.get<Env>(ENV);
+  configureApp(app, { apiDocs: env.NODE_ENV !== 'production' });
   app.useLogger(app.get(Logger));
-  await app.listen(app.get<Env>(ENV).PORT);
+  await app.listen(env.PORT);
 }
 
 await bootstrap();

@@ -1,0 +1,67 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { type EntityManager, IsNull, Repository } from 'typeorm';
+
+import { type NewRefreshToken, type RefreshToken } from './refresh-token.js';
+import { RefreshTokenEntity } from './refresh-token.entity.js';
+
+/** Injection token for {@link RefreshTokensRepository}. */
+export const REFRESH_TOKENS_REPOSITORY = Symbol('REFRESH_TOKENS_REPOSITORY');
+
+/** Methods that take an `EntityManager` run inside the caller's transaction (PLAN §3.5). */
+export interface RefreshTokensRepository {
+  insert(token: NewRefreshToken, manager?: EntityManager): Promise<void>;
+  /** Locks the row (`SELECT … FOR UPDATE`) until the transaction ends, serialising rotations. */
+  findByHashForUpdate(tokenHash: string, manager: EntityManager): Promise<RefreshToken | null>;
+  markReplaced(id: string, replacedById: string, at: Date, manager: EntityManager): Promise<void>;
+  /** Revokes every still-live token in the family. */
+  revokeFamily(familyId: string, at: Date, manager: EntityManager): Promise<void>;
+}
+
+function toRefreshToken(entity: RefreshTokenEntity): RefreshToken {
+  return {
+    id: entity.id,
+    userId: entity.userId,
+    familyId: entity.familyId,
+    expiresAt: entity.expiresAt,
+    revokedAt: entity.revokedAt,
+  };
+}
+
+@Injectable()
+export class TypeOrmRefreshTokensRepository implements RefreshTokensRepository {
+  constructor(
+    @InjectRepository(RefreshTokenEntity) private readonly tokens: Repository<RefreshTokenEntity>,
+  ) {}
+
+  async insert(
+    token: NewRefreshToken,
+    manager: EntityManager = this.tokens.manager,
+  ): Promise<void> {
+    await manager.insert(RefreshTokenEntity, token);
+  }
+
+  async findByHashForUpdate(
+    tokenHash: string,
+    manager: EntityManager,
+  ): Promise<RefreshToken | null> {
+    const entity = await manager.findOne(RefreshTokenEntity, {
+      where: { tokenHash },
+      lock: { mode: 'pessimistic_write' },
+    });
+    return entity === null ? null : toRefreshToken(entity);
+  }
+
+  async markReplaced(
+    id: string,
+    replacedById: string,
+    at: Date,
+    manager: EntityManager,
+  ): Promise<void> {
+    await manager.update(RefreshTokenEntity, { id }, { revokedAt: at, replacedById });
+  }
+
+  async revokeFamily(familyId: string, at: Date, manager: EntityManager): Promise<void> {
+    await manager.update(RefreshTokenEntity, { familyId, revokedAt: IsNull() }, { revokedAt: at });
+  }
+}

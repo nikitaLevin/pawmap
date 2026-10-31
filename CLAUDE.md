@@ -53,7 +53,7 @@ MVP features: auth (with email verification and password reset), owner and dog p
 | Naming | Files are `kebab-case.ts` with a role suffix: `*.entity.ts` (TypeORM), `*.model.ts` (GraphQL type), `*.input.ts`, `*.resolver.ts`, `*.controller.ts`, `*.service.ts`, `*.repository.ts`, `*.processor.ts`. Types and classes are `PascalCase`; constants are `SCREAMING_SNAKE`. DB columns are `snake_case` (`SnakeNamingStrategy`); properties are `camelCase`. GraphQL operations are `camelCase` verbs. |
 | Errors | Services throw domain errors (`NotFoundError`, `ForbiddenError`, `ConflictError`, `RateLimitedError`, …). REST maps them to HTTP status and the envelope `error: { code, message }`. GraphQL maps them to `extensions.code` (`NOT_FOUND`, `EMAIL_NOT_VERIFIED`, …). Never leak internals. |
 | Responses | REST: `{ success, data, error, meta }`. GraphQL: standard `{ data, errors }`. Lists use cursor connections `{ items, nextCursor }`. |
-| Validation | Zod schemas from `shared-types` are the single source of input rules: `ZodValidationPipe` on GraphQL args, `nestjs-zod` for REST DTOs and Swagger, `zodResolver` in web forms. |
+| Validation | Zod schemas from `shared-types` are the single source of input rules: `ZodValidationPipe` on REST bodies and GraphQL args, `z.toJSONSchema` for Swagger (`common/http/openapi.ts`), `zodResolver` in web forms. |
 | GraphQL | Code-first. `schema.gql` is committed and drift-checked. Every relation field uses a per-request DataLoader. Depth and complexity limits stay on. No GraphQL subscriptions (Socket.IO handles realtime). |
 | Logging | `nestjs-pino`, JSON, with a request ID (job ID in the worker). Redact `password`, `authorization`, `cookie`, `token`, `*.lat`, `*.lng`, `*.latitude`, `*.longitude`, and job payloads. No `console.log`. |
 | Data access | Only repositories inject TypeORM `Repository<T>` or `DataSource`. Use `dataSource.transaction(manager => …)` and pass the `EntityManager` down explicitly. `synchronize: false` always; schema changes only via reviewed migrations. Raw query results are mapped to explicit types (no `any`). |
@@ -68,7 +68,7 @@ MVP features: auth (with email verification and password reset), owner and dog p
 
 Requires Node ≥ 22.12 and pnpm via corepack (`corepack enable pnpm`; the version is pinned in `package.json`).
 
-**Works now (steps 1–3):**
+**Works now (steps 1–4):**
 
 ```bash
 pnpm install
@@ -80,6 +80,7 @@ docker compose -f docker/compose.yml up -d --wait
 
 pnpm --filter api db:migrate           # apply migrations (the api needs them before /health/ready is green)
 pnpm turbo dev                         # web http://localhost:3000, api http://localhost:3001 (/api/v1/health/ready), worker
+                                       # Swagger (outside production): http://localhost:3001/api/docs
 pnpm turbo lint typecheck test build   # the full local gate; a second run is a full cache hit
 pnpm --filter api test --coverage      # per-package coverage gates: 80% api/notifications/shared-types, 70% web
 pnpm turbo test:int                    # integration tests (Testcontainers; needs Docker, not the compose stack)
@@ -112,14 +113,14 @@ pnpm enforces a minimum release age for dependencies and runs install scripts on
 **Planned** (arrive with later steps of PLAN §9; move them up when they really work):
 
 ```bash
-# GraphQL sandbox: http://localhost:3001/graphql (step 7)   Swagger: http://localhost:3001/api/docs (step 4)
+# GraphQL sandbox: http://localhost:3001/graphql (step 7)
 pnpm --filter api seed:admin           # idempotent admin seed (ADMIN_EMAIL / ADMIN_PASSWORD)
 pnpm --filter api seed:demo            # pre-verified demo accounts
 pnpm turbo codegen                     # regenerate web GraphQL types from apps/api/src/schema.gql
 pnpm turbo test:e2e                    # Playwright against `docker compose --profile full`
 ```
 
-Each app gets its own `.env.example` when it first reads env: the api and the web app now; the worker in step 9 (until then it reads only `HEALTH_PORT`, which defaults to 8080). Copy it to `.env`, which the api's `main.ts` and Next load; variables already set in the shell win. The web's `API_INTERNAL_URL` is read at **build** time (rewrites), so it is a Docker build arg, and `turbo.json` passes it to `build`. Env is validated with zod at boot (`apps/api/src/config/env.ts`), and the app refuses to start if something is missing. The api also refuses to start if Postgres or Redis is unreachable; `/health/ready` reports outages after boot.
+The api's `.env.example` includes a **public, local-only** RS256 key (`JWT_PRIVATE_KEY`, also used by the compose `full` profile); production sets its own with `fly secrets set`. Each app gets its own `.env.example` when it first reads env: the api and the web app now; the worker in step 9 (until then it reads only `HEALTH_PORT`, which defaults to 8080). Copy it to `.env`, which the api's `main.ts` and Next load; variables already set in the shell win. The web's `API_INTERNAL_URL` is read at **build** time (rewrites), so it is a Docker build arg, and `turbo.json` passes it to `build`. Env is validated with zod at boot (`apps/api/src/config/env.ts`), and the app refuses to start if something is missing. The api also refuses to start if Postgres or Redis is unreachable; `/health/ready` reports outages after boot.
 
 **Local Postgres starts empty, like production.** `postgis/postgis` pre-installs PostGIS extensions in its default database; compose and the CI service hide those init scripts so migration 0000 owns the extensions. The image is amd64-only and runs emulated on Apple silicon.
 

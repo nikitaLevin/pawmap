@@ -19,3 +19,9 @@ export const GRAPHQL_MAX_DEPTH = 7;
 export const GRAPHQL_MAX_COMPLEXITY = 500;
 
 export type WalkDurationMin = (typeof WALK_DURATIONS_MIN)[number];
+
+// Account fields (PLAN §4 `users`). The password cap bounds argon2 work per request.
+export const EMAIL_MAX = 254;
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 128;
+export const DISPLAY_NAME_MAX = 50;

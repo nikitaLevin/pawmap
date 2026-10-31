@@ -1,6 +1,7 @@
 # pawmap-api (PLAN §8). Deployed by .github/workflows/deploy.yml; by hand, from the repo root:
 #   fly deploy . --config fly/api.toml --ha=false
-# Secrets (fly secrets set): DATABASE_URL (Neon, direct connection), REDIS_URL.
+# Secrets (fly secrets set): DATABASE_URL (Neon, direct connection), REDIS_URL, and
+# JWT_PRIVATE_KEY (RS256 PEM, newlines as \n; see apps/api/.env.example for the openssl command).
 app = "pawmap-api"
 primary_region = "fra"
 # Headroom for the 256 MB machine; swap lives on the rootfs and costs nothing extra.
