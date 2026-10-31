@@ -36,6 +36,8 @@ MVP features: auth (with email verification and password reset), owner and dog p
 
 ## Stack
 
+Next.js 16 differs from older versions; before changing `apps/web`, follow @apps/web/AGENTS.md (it points to the docs bundled with the installed `next`).
+
 | Layer | Choice |
 |---|---|
 | Monorepo | **Turborepo + pnpm workspaces**: `apps/web`, `apps/api`, `apps/notifications`, `packages/shared-types` |
