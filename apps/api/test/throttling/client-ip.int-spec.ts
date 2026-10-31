@@ -8,8 +8,22 @@ import { createTestDatabase, type TestDatabase } from '../support/test-database.
 
 /** `POST /auth/refresh` allows 30 requests per address per minute (auth.controller.ts). */
 const REFRESH_LIMIT = 30;
-/** A Flycast hop from the web app: Fly's proxy names the web machine, not the browser. */
-const WEB_MACHINE_ADDRESS = 'fdaa:0:1:a7b:1::2';
+/**
+ * Header shapes seen in production (2026-10-31). Over Flycast, Fly's proxy sets Fly-Client-IP to
+ * the calling web machine and appends it and its own 6PN address to the web's X-Forwarded-For.
+ * Every request's TCP peer is Fly's proxy on a 172.16.x.x address, for edge and Flycast alike.
+ */
+const WEB_MACHINE_ADDRESS = 'fdaa:e5:6bf0:a7b:263:c304:1ab6:2';
+const FLY_PROXY_6PN_ADDRESS = 'fdaa:e5:6bf0:0:1::2';
+/** The app's shared IPv4, which Fly's edge appends to X-Forwarded-For on public requests. */
+const APP_SHARED_IPV4 = '66.241.125.77';
+
+function viaWeb(browser: string): Readonly<Record<string, string>> {
+  return {
+    'Fly-Client-IP': WEB_MACHINE_ADDRESS,
+    'X-Forwarded-For': `${browser}, ${WEB_MACHINE_ADDRESS}, ${FLY_PROXY_6PN_ADDRESS}`,
+  };
+}
 
 function refresh(app: HttpApp, headers: Readonly<Record<string, string>>): request.Test {
   return request(app.getHttpServer()).post('/api/v1/auth/refresh').set(headers);
@@ -28,63 +42,74 @@ async function exhaust(
   return status;
 }
 
+async function remaining(app: HttpApp, headers: Readonly<Record<string, string>>): Promise<number> {
+  return Number((await refresh(app, headers)).headers['x-ratelimit-remaining']);
+}
+
 /**
- * F5 (PLAN §9.1): per-IP limits must see the browser's address through the web rewrite. The
- * API trusts `X-Forwarded-For` only from Fly's private network; in these tests the loopback
- * peer stands in for it (`behindWeb`), and the default app treats loopback as public traffic.
+ * F5 (PLAN §9.1): per-IP limits must see the browser's address through the web rewrite, and a
+ * public client must not be able to choose its own bucket.
  */
 describe('client address for per-IP rate limits', () => {
   let database: TestDatabase | undefined;
-  let behindWeb: HttpApp | undefined;
-  let publicFacing: HttpApp | undefined;
+  let app: HttpApp | undefined;
+
+  const http = (): HttpApp => started(app, 'app');
 
   beforeAll(async () => {
     database = await createTestDatabase(inject('postgresAdminUrl'));
-    const options = { databaseUrl: database.url, redisUrl: inject('redisUrl') };
-    behindWeb = await createTestApp({ ...options, trustedProxies: ['loopback'] });
-    publicFacing = await createTestApp(options);
+    app = await createTestApp({ databaseUrl: database.url, redisUrl: inject('redisUrl') });
   });
 
   afterAll(async () => {
-    await behindWeb?.close();
-    await publicFacing?.close();
+    await app?.close();
     await database?.drop();
   });
 
-  it('gives two browsers behind the web proxy separate buckets', async () => {
-    const app = started(behindWeb, 'behindWeb');
-    const first = { 'Fly-Client-IP': WEB_MACHINE_ADDRESS, 'X-Forwarded-For': publicIp() };
-    const second = { 'Fly-Client-IP': WEB_MACHINE_ADDRESS, 'X-Forwarded-For': publicIp() };
+  it('gives two browsers behind the web rewrite separate buckets', async () => {
+    const first = viaWeb(publicIp());
+    const second = viaWeb(publicIp());
 
-    const firstLast = await exhaust(app, () => first, REFRESH_LIMIT + 1);
-    const secondFirst = (await refresh(app, second)).status;
+    const firstLast = await exhaust(http(), () => first, REFRESH_LIMIT + 1);
+    const secondFirst = (await refresh(http(), second)).status;
 
     expect(firstLast).toBe(429);
     expect(secondFirst).toBe(401);
   });
 
-  it('ignores a spoofed X-Forwarded-For on public traffic and keys on Fly-Client-IP', async () => {
-    const app = started(publicFacing, 'publicFacing');
+  it('keys a direct public request on Fly-Client-IP and ignores a spoofed X-Forwarded-For', async () => {
     const edgeAddress = publicIp();
 
     const last = await exhaust(
-      app,
-      () => ({ 'Fly-Client-IP': edgeAddress, 'X-Forwarded-For': publicIp() }),
+      http(),
+      () => ({
+        'Fly-Client-IP': edgeAddress,
+        'X-Forwarded-For': `${publicIp()}, ${edgeAddress}, ${APP_SHARED_IPV4}`,
+      }),
       REFRESH_LIMIT + 1,
     );
 
     expect(last).toBe(429);
   });
 
-  it('ignores a spoofed X-Forwarded-For from an untrusted peer without Fly-Client-IP', async () => {
-    const app = started(publicFacing, 'publicFacing');
-
-    const first = await refresh(app, { 'X-Forwarded-For': publicIp() });
-    const second = await refresh(app, { 'X-Forwarded-For': publicIp() });
+  it('ignores X-Forwarded-For when Fly-Client-IP is internal but not Fly’s private network', async () => {
+    const first = await remaining(http(), {
+      'Fly-Client-IP': '172.16.0.9',
+      'X-Forwarded-For': publicIp(),
+    });
+    const second = await remaining(http(), {
+      'Fly-Client-IP': '172.16.0.9',
+      'X-Forwarded-For': publicIp(),
+    });
 
     // Both count against the peer's own bucket, whatever address the header claims.
-    expect(Number(second.headers['x-ratelimit-remaining'])).toBeLessThan(
-      Number(first.headers['x-ratelimit-remaining']),
-    );
+    expect(second).toBeLessThan(first);
+  });
+
+  it('ignores X-Forwarded-For without Fly-Client-IP (not behind Fly at all)', async () => {
+    const first = await remaining(http(), { 'X-Forwarded-For': publicIp() });
+    const second = await remaining(http(), { 'X-Forwarded-For': publicIp() });
+
+    expect(second).toBeLessThan(first);
   });
 });

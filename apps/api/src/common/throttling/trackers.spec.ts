@@ -3,18 +3,55 @@ import { describe, expect, it } from 'vitest';
 import { clientIp, emailTracker, hasEmailInBody } from './trackers.js';
 
 describe('clientIp', () => {
-  it('prefers Fly-Client-IP, which Fly’s edge sets on every public request', () => {
-    expect(clientIp({ headers: { 'fly-client-ip': '203.0.113.7' }, ip: '172.16.0.2' })).toBe(
-      '203.0.113.7',
-    );
+  const WEB_MACHINE = 'fdaa:e5:6bf0:a7b:263:c304:1ab6:2';
+  const FLY_PROXY_6PN = 'fdaa:e5:6bf0:0:1::2';
+  const PEER = '::ffff:172.16.13.98';
+
+  it('prefers a public Fly-Client-IP, which Fly’s edge sets on every public request', () => {
+    expect(
+      clientIp({
+        headers: { 'fly-client-ip': '203.0.113.7', 'x-forwarded-for': '198.51.100.1, 203.0.113.7' },
+        ip: PEER,
+      }),
+    ).toBe('203.0.113.7');
   });
 
-  it('ignores a Fly-Client-IP from Fly’s private network and uses the address Express resolved', () => {
-    // A Flycast hop from the web app: Fly-Client-IP names the web machine, and req.ip is the
-    // browser address taken from X-Forwarded-For through the trusted proxy.
-    expect(clientIp({ headers: { 'fly-client-ip': 'fdaa:0:1:a7b::2' }, ip: '203.0.113.7' })).toBe(
-      '203.0.113.7',
-    );
+  it('takes the browser address that the web app forwarded over Fly’s private network', () => {
+    expect(
+      clientIp({
+        headers: {
+          'fly-client-ip': WEB_MACHINE,
+          'x-forwarded-for': `203.0.113.7, ${WEB_MACHINE}, ${FLY_PROXY_6PN}`,
+        },
+        ip: PEER,
+      }),
+    ).toBe('203.0.113.7');
+  });
+
+  it('reads an IPv6 browser address forwarded by the web app', () => {
+    expect(
+      clientIp({
+        headers: { 'fly-client-ip': WEB_MACHINE, 'x-forwarded-for': `2001:db8::7, ${WEB_MACHINE}` },
+        ip: PEER,
+      }),
+    ).toBe('2001:db8::7');
+  });
+
+  it.each([
+    ['nothing was forwarded', `${WEB_MACHINE}, ${FLY_PROXY_6PN}`],
+    ['the forwarded address is not an IP', `evil, ${WEB_MACHINE}`],
+    ['the forwarded address is internal', `10.0.0.1, ${WEB_MACHINE}`],
+  ])('falls back to the peer when %s', (_case, forwardedFor) => {
+    expect(
+      clientIp({
+        headers: { 'fly-client-ip': WEB_MACHINE, 'x-forwarded-for': forwardedFor },
+        ip: PEER,
+      }),
+    ).toBe(PEER);
+  });
+
+  it('falls back to the peer when the request came over the private network without a header', () => {
+    expect(clientIp({ headers: { 'fly-client-ip': WEB_MACHINE }, ip: PEER })).toBe(PEER);
   });
 
   it.each([
@@ -25,17 +62,19 @@ describe('clientIp', () => {
     '::1',
     'fe80::1',
     '::ffff:10.0.0.1',
-  ])(
-    'ignores a non-public Fly-Client-IP (%s), which Fly’s edge never sets for a browser',
-    (internal) => {
-      expect(clientIp({ headers: { 'fly-client-ip': internal }, ip: '203.0.113.7' })).toBe(
-        '203.0.113.7',
-      );
-    },
-  );
+  ])('ignores a non-public Fly-Client-IP (%s) and any X-Forwarded-For with it', (internal) => {
+    expect(
+      clientIp({
+        headers: { 'fly-client-ip': internal, 'x-forwarded-for': '203.0.113.7' },
+        ip: PEER,
+      }),
+    ).toBe(PEER);
+  });
 
-  it('falls back to the socket address when the header is missing', () => {
-    expect(clientIp({ headers: {}, ip: '127.0.0.1' })).toBe('127.0.0.1');
+  it('ignores X-Forwarded-For without Fly-Client-IP', () => {
+    expect(clientIp({ headers: { 'x-forwarded-for': '203.0.113.7' }, ip: '127.0.0.1' })).toBe(
+      '127.0.0.1',
+    );
   });
 
   it('ignores a header value that is not an IP address', () => {
