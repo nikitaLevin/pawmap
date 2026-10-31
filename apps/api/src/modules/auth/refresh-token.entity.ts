@@ -50,6 +50,10 @@ export class RefreshTokenEntity {
   @JoinColumn({ name: 'replaced_by_id' })
   replacedBy!: Relation<RefreshTokenEntity> | null;
 
+  /** Set when a re-presentation inside the grace window got a sibling; allowed once (F8). */
+  @Column('timestamptz', { nullable: true })
+  graceUsedAt!: Date | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 }

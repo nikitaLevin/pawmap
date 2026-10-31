@@ -42,7 +42,8 @@ jobs:
         with:
           # The commit CI tested, not whatever main points to by now.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: superfly/flyctl-actions/setup-flyctl@1.5
+      # master, Node 24 fix, no release tag yet
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
         with:
           version: ${{ env.FLYCTL_VERSION }}
       # The release_command runs the migrations first; if they fail, the old release stays.
@@ -64,7 +65,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: superfly/flyctl-actions/setup-flyctl@1.5
+      # master, Node 24 fix, no release tag yet
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
         with:
           version: ${{ env.FLYCTL_VERSION }}
       - name: Deploy
@@ -98,7 +100,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: superfly/flyctl-actions/setup-flyctl@1.5
+      # master, Node 24 fix, no release tag yet
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
         with:
           version: ${{ env.FLYCTL_VERSION }}
       - name: Deploy

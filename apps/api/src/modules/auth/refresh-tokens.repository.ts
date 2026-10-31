@@ -14,6 +14,10 @@ export interface RefreshTokensRepository {
   /** Locks the row (`SELECT … FOR UPDATE`) until the transaction ends, serialising rotations. */
   findByHashForUpdate(tokenHash: string, manager: EntityManager): Promise<RefreshToken | null>;
   markReplaced(id: string, replacedById: string, at: Date, manager: EntityManager): Promise<void>;
+  /** Records that a rotated token got its one grace-window sibling. */
+  markGraceUsed(id: string, at: Date, manager: EntityManager): Promise<void>;
+  /** Whether the family still has a live token, i.e. it was not revoked (logout, reuse). */
+  hasLiveToken(familyId: string, manager: EntityManager): Promise<boolean>;
   /** Revokes every still-live token in the family. */
   revokeFamily(familyId: string, at: Date, manager: EntityManager): Promise<void>;
 }
@@ -25,6 +29,8 @@ function toRefreshToken(entity: RefreshTokenEntity): RefreshToken {
     familyId: entity.familyId,
     expiresAt: entity.expiresAt,
     revokedAt: entity.revokedAt,
+    replacedById: entity.replacedById,
+    graceUsedAt: entity.graceUsedAt,
   };
 }
 
@@ -59,6 +65,14 @@ export class TypeOrmRefreshTokensRepository implements RefreshTokensRepository {
     manager: EntityManager,
   ): Promise<void> {
     await manager.update(RefreshTokenEntity, { id }, { revokedAt: at, replacedById });
+  }
+
+  async markGraceUsed(id: string, at: Date, manager: EntityManager): Promise<void> {
+    await manager.update(RefreshTokenEntity, { id }, { graceUsedAt: at });
+  }
+
+  async hasLiveToken(familyId: string, manager: EntityManager): Promise<boolean> {
+    return manager.exists(RefreshTokenEntity, { where: { familyId, revokedAt: IsNull() } });
   }
 
   async revokeFamily(familyId: string, at: Date, manager: EntityManager): Promise<void> {
