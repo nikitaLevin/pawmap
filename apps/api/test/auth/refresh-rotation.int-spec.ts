@@ -19,6 +19,9 @@ import { started } from '../support/started.js';
 import { createTestApp, type HttpApp } from '../support/test-app.js';
 import { createTestDatabase, type TestDatabase } from '../support/test-database.js';
 
+/** Long enough for an unblocked logout to commit; a blocked one just waits it out. */
+const LOGOUT_HEAD_START_MS = 300;
+
 interface TokenRow {
   readonly family_id: string;
   readonly revoked_at: Date | null;
@@ -160,6 +163,28 @@ describe('refresh rotation transactions against real Postgres', () => {
       // The row lock serialises the two: one rotates, the other gets the grace.
       expect(responses.map((response) => response.status)).toEqual([200, 200]);
       expect((await tokensOf(email)).filter((token) => token.revoked_at === null)).toHaveLength(2);
+    });
+
+    it('cannot revive a family that a concurrent logout revokes during the grace', async () => {
+      const { email, refreshToken: first } = await registerUser(http());
+      const successor = refreshTokenFrom(await refresh(http(), first));
+      const repo = repository();
+      const hasLiveToken = repo.hasLiveToken.bind(repo);
+      let logout: Promise<unknown> = Promise.resolve();
+      // Logout of the successor starts after the grace checked the family is alive and before
+      // it inserts the sibling. Logout must wait for the grace, then revoke the sibling too.
+      vi.spyOn(repo, 'hasLiveToken').mockImplementationOnce(async (familyId, manager) => {
+        const alive = await hasLiveToken(familyId, manager);
+        logout = withRefreshCookie(post(http(), '/auth/logout'), successor).then();
+        await new Promise((resolve) => setTimeout(resolve, LOGOUT_HEAD_START_MS));
+        return alive;
+      });
+
+      const graced = await refresh(http(), first);
+      await logout;
+
+      expect(graced.status).toBe(200);
+      expect((await tokensOf(email)).filter((token) => token.revoked_at === null)).toEqual([]);
     });
 
     it('grants at most one grace when the same token is refreshed concurrently', async () => {

@@ -11,6 +11,13 @@ export const REFRESH_TOKENS_REPOSITORY = Symbol('REFRESH_TOKENS_REPOSITORY');
 /** Methods that take an `EntityManager` run inside the caller's transaction (PLAN §3.5). */
 export interface RefreshTokensRepository {
   insert(token: NewRefreshToken, manager?: EntityManager): Promise<void>;
+  findFamilyIdByHash(tokenHash: string, manager: EntityManager): Promise<string | null>;
+  /**
+   * Serialises every rotation, grace and revocation of one family until the transaction ends
+   * (a transaction-scoped advisory lock). Row locks alone do not: a grace locks an old token
+   * while a logout locks the live one.
+   */
+  lockFamily(familyId: string, manager: EntityManager): Promise<void>;
   /** Locks the row (`SELECT … FOR UPDATE`) until the transaction ends, serialising rotations. */
   findByHashForUpdate(tokenHash: string, manager: EntityManager): Promise<RefreshToken | null>;
   markReplaced(id: string, replacedById: string, at: Date, manager: EntityManager): Promise<void>;
@@ -45,6 +52,18 @@ export class TypeOrmRefreshTokensRepository implements RefreshTokensRepository {
     manager: EntityManager = this.tokens.manager,
   ): Promise<void> {
     await manager.insert(RefreshTokenEntity, token);
+  }
+
+  async findFamilyIdByHash(tokenHash: string, manager: EntityManager): Promise<string | null> {
+    const entity = await manager.findOne(RefreshTokenEntity, {
+      select: { familyId: true },
+      where: { tokenHash },
+    });
+    return entity?.familyId ?? null;
+  }
+
+  async lockFamily(familyId: string, manager: EntityManager): Promise<void> {
+    await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [familyId]);
   }
 
   async findByHashForUpdate(

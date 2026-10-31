@@ -95,21 +95,36 @@ export class RefreshTokenService {
 
   /**
    * Logout: revokes the presented token's family. Unknown tokens are ignored. Takes the same
-   * row lock as {@link rotate}: a rotation in flight finishes first, and the revocation then
-   * also catches the token it created.
+   * family lock as {@link rotate}: a rotation or grace in flight finishes first, and the
+   * revocation then also catches the token it created.
    */
   async revokeFamilyOf(token: string): Promise<void> {
     await this.transactions.run(async (manager) => {
-      const stored = await this.tokens.findByHashForUpdate(hashRefreshToken(token), manager);
+      const stored = await this.findLocked(hashRefreshToken(token), manager);
       if (stored !== null) {
         await this.tokens.revokeFamily(stored.familyId, new Date(), manager);
       }
     });
   }
 
+  /**
+   * Locks the token's family, then reads the token. Every change to a family runs behind this,
+   * so a concurrent rotation, grace or logout waits and then sees the committed result.
+   */
+  private async findLocked(
+    tokenHash: string,
+    manager: EntityManager,
+  ): Promise<RefreshToken | null> {
+    const familyId = await this.tokens.findFamilyIdByHash(tokenHash, manager);
+    if (familyId === null) {
+      return null;
+    }
+    await this.tokens.lockFamily(familyId, manager);
+    return this.tokens.findByHashForUpdate(tokenHash, manager);
+  }
+
   private async rotateLocked(tokenHash: string, manager: EntityManager): Promise<RotationOutcome> {
-    // The row lock makes a concurrent rotation of the same token wait, then see it revoked.
-    const stored = await this.tokens.findByHashForUpdate(tokenHash, manager);
+    const stored = await this.findLocked(tokenHash, manager);
     if (stored === null) {
       return { kind: 'invalid' };
     }

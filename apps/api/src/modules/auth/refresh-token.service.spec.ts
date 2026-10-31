@@ -35,6 +35,19 @@ class FakeRefreshTokensRepository implements RefreshTokensRepository {
     return Promise.resolve();
   }
 
+  readonly lockedFamilies: string[] = [];
+
+  findFamilyIdByHash(tokenHash: string, manager: EntityManager): Promise<string | null> {
+    this.managers.push(manager);
+    return Promise.resolve(this.rows.find((row) => row.tokenHash === tokenHash)?.familyId ?? null);
+  }
+
+  lockFamily(familyId: string, manager: EntityManager): Promise<void> {
+    this.managers.push(manager);
+    this.lockedFamilies.push(familyId);
+    return Promise.resolve();
+  }
+
   findByHashForUpdate(tokenHash: string, manager: EntityManager): Promise<RefreshToken | null> {
     this.managers.push(manager);
     return Promise.resolve(this.rows.find((row) => row.tokenHash === tokenHash) ?? null);
@@ -145,12 +158,13 @@ describe('RefreshTokenService', () => {
       expect(old).toMatchObject({ revokedAt: NOW, replacedById: next?.id });
     });
 
-    it('runs the lookup, insert and update in one transaction', async () => {
+    it('locks the family, then runs the lookup, insert and update in one transaction', async () => {
       const first = await service.issue(USER_ID);
 
       await service.rotate(first.token);
 
-      expect(repository.managers.slice(1)).toEqual([MANAGER, MANAGER, MANAGER]);
+      expect(repository.lockedFamilies).toEqual([first.familyId]);
+      expect(repository.managers.slice(1)).toEqual(Array.from({ length: 5 }, () => MANAGER));
     });
 
     it('rejects an unknown token', async () => {
@@ -276,13 +290,14 @@ describe('RefreshTokenService', () => {
       expect(repository.live()).toEqual([]);
     });
 
-    it('locks the presented token and revokes in one transaction, so a concurrent rotation cannot slip a new token past it', async () => {
+    it('locks the family and revokes in one transaction, so a concurrent rotation or grace cannot slip a new token past it', async () => {
       const first = await service.issue(USER_ID);
       const before = repository.managers.length;
 
       await service.revokeFamilyOf(first.token);
 
-      expect(repository.managers.slice(before)).toEqual([MANAGER, MANAGER]);
+      expect(repository.lockedFamilies).toEqual([first.familyId]);
+      expect(repository.managers.slice(before)).toEqual(Array.from({ length: 4 }, () => MANAGER));
     });
 
     it('does nothing for an unknown token, so logout stays idempotent', async () => {
