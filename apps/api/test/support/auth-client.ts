@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import { apiSuccessSchema, type AuthSession, authSessionSchema } from '@pawmap/shared-types';
@@ -10,7 +10,8 @@ import { JwtAuthGuard } from '../../src/common/auth/jwt-auth.guard.js';
 import { REFRESH_COOKIE_NAME } from '../../src/modules/auth/refresh-cookie.js';
 import { type HttpApp } from './test-app.js';
 
-const OCTET = 254;
+/** Six random 16-bit groups after the `2001:db8::/32` prefix. */
+const IP_RANDOM_BYTES = 12;
 const sessionEnvelopeSchema = apiSuccessSchema(authSessionSchema);
 
 /** A route behind `JwtAuthGuard` that echoes the principal; mounted only in tests. */
@@ -24,11 +25,13 @@ export class ProtectedTestController {
 }
 
 /**
- * A fresh client address per call. Throttling is keyed by `Fly-Client-IP`, so tests that send it
- * get their own rate-limit buckets on the shared Redis.
+ * A fresh public client address per call (IPv6 documentation range). Throttling is keyed by a
+ * public `Fly-Client-IP`, so tests that send it get their own rate-limit buckets on the shared
+ * Redis.
  */
 export function uniqueIp(): string {
-  return `10.${String(randomInt(OCTET))}.${String(randomInt(OCTET))}.${String(randomInt(1, OCTET))}`;
+  const groups = randomBytes(IP_RANDOM_BYTES).toString('hex').match(/.{4}/g) ?? [];
+  return `2001:db8:${groups.join(':')}`;
 }
 
 export function uniqueEmail(): string {

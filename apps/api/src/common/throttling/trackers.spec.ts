@@ -17,6 +17,23 @@ describe('clientIp', () => {
     );
   });
 
+  it.each([
+    '10.1.2.3',
+    '172.16.0.2',
+    '192.168.1.1',
+    '127.0.0.1',
+    '::1',
+    'fe80::1',
+    '::ffff:10.0.0.1',
+  ])(
+    'ignores a non-public Fly-Client-IP (%s), which Fly’s edge never sets for a browser',
+    (internal) => {
+      expect(clientIp({ headers: { 'fly-client-ip': internal }, ip: '203.0.113.7' })).toBe(
+        '203.0.113.7',
+      );
+    },
+  );
+
   it('falls back to the socket address when the header is missing', () => {
     expect(clientIp({ headers: {}, ip: '127.0.0.1' })).toBe('127.0.0.1');
   });

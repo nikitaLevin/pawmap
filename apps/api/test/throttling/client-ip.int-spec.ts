@@ -1,8 +1,7 @@
-import { randomBytes } from 'node:crypto';
-
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 
+import { uniqueIp as publicIp } from '../support/auth-client.js';
 import { started } from '../support/started.js';
 import { createTestApp, type HttpApp } from '../support/test-app.js';
 import { createTestDatabase, type TestDatabase } from '../support/test-database.js';
@@ -11,12 +10,6 @@ import { createTestDatabase, type TestDatabase } from '../support/test-database.
 const REFRESH_LIMIT = 30;
 /** A Flycast hop from the web app: Fly's proxy names the web machine, not the browser. */
 const WEB_MACHINE_ADDRESS = 'fdaa:0:1:a7b:1::2';
-
-/** A fresh public address (IPv6 documentation range), so each test owns its bucket. */
-function publicIp(): string {
-  const groups = randomBytes(12).toString('hex').match(/.{4}/g) ?? [];
-  return `2001:db8:${groups.slice(0, 6).join(':')}`;
-}
 
 function refresh(app: HttpApp, headers: Readonly<Record<string, string>>): request.Test {
   return request(app.getHttpServer()).post('/api/v1/auth/refresh').set(headers);
