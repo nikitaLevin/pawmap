@@ -36,6 +36,8 @@ MVP features: auth (with email verification and password reset), owner and dog p
 
 ## Stack
 
+Next.js 16 differs from older versions; before changing `apps/web`, follow @apps/web/AGENTS.md (it points to the docs bundled with the installed `next`).
+
 | Layer | Choice |
 |---|---|
 | Monorepo | **Turborepo + pnpm workspaces**: `apps/web`, `apps/api`, `apps/notifications`, `packages/shared-types` |
@@ -82,6 +84,7 @@ docker compose -f docker/compose.yml up -d --wait
 pnpm --filter api db:migrate           # apply migrations (the api needs them before /health/ready is green)
 pnpm turbo dev                         # web http://localhost:3000, api http://localhost:3001 (/api/v1/health/ready), worker
                                        # Swagger (outside production): http://localhost:3001/api/docs
+                                       # Design system (dev only, 404 in production): http://localhost:3000/design
 pnpm turbo lint typecheck test build   # the full local gate; a second run is a full cache hit
 pnpm --filter api test --coverage      # per-package coverage gates: 80% api/notifications/shared-types, 70% web
 pnpm turbo test:int                    # integration tests (Testcontainers; needs Docker, not the compose stack)
