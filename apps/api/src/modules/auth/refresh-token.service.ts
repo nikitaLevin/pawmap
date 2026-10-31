@@ -15,6 +15,11 @@ import {
 const DAY_MS = 86_400_000;
 export const REFRESH_TOKEN_TTL_DAYS = 30;
 export const REFRESH_TOKEN_TTL_MS = REFRESH_TOKEN_TTL_DAYS * DAY_MS;
+/**
+ * How long a just-rotated token may be presented once more (F8): two tabs loading at once, or
+ * a refresh whose response was lost on a flaky network, must not log the user out.
+ */
+export const REFRESH_REUSE_GRACE_MS = 20_000;
 /** 256 bits of entropy: unguessable, so a fast hash (SHA-256) is enough to store it. */
 const REFRESH_TOKEN_BYTES = 32;
 
@@ -49,6 +54,10 @@ export function hashRefreshToken(token: string): string {
  * the presented token with a new one in the same family. Presenting a token that was already
  * replaced means two parties hold it (one of them a thief), so the whole family is revoked and
  * everyone using it has to log in again.
+ *
+ * Grace window (F8): a token rotated less than {@link REFRESH_REUSE_GRACE_MS} ago may be
+ * presented once more and gets a new sibling in the same family (only hashes are stored, so the
+ * original successor cannot be handed out again). Any further presentation is reuse.
  */
 @Injectable()
 export class RefreshTokenService {
@@ -86,28 +95,42 @@ export class RefreshTokenService {
 
   /**
    * Logout: revokes the presented token's family. Unknown tokens are ignored. Takes the same
-   * row lock as {@link rotate}: a rotation in flight finishes first, and the revocation then
-   * also catches the token it created.
+   * family lock as {@link rotate}: a rotation or grace in flight finishes first, and the
+   * revocation then also catches the token it created.
    */
   async revokeFamilyOf(token: string): Promise<void> {
     await this.transactions.run(async (manager) => {
-      const stored = await this.tokens.findByHashForUpdate(hashRefreshToken(token), manager);
+      const stored = await this.findLocked(hashRefreshToken(token), manager);
       if (stored !== null) {
         await this.tokens.revokeFamily(stored.familyId, new Date(), manager);
       }
     });
   }
 
+  /**
+   * Locks the token's family, then reads the token. Every change to a family runs behind this,
+   * so a concurrent rotation, grace or logout waits and then sees the committed result.
+   */
+  private async findLocked(
+    tokenHash: string,
+    manager: EntityManager,
+  ): Promise<RefreshToken | null> {
+    const familyId = await this.tokens.findFamilyIdByHash(tokenHash, manager);
+    if (familyId === null) {
+      return null;
+    }
+    await this.tokens.lockFamily(familyId, manager);
+    return this.tokens.findByHashForUpdate(tokenHash, manager);
+  }
+
   private async rotateLocked(tokenHash: string, manager: EntityManager): Promise<RotationOutcome> {
-    // The row lock makes a concurrent rotation of the same token wait, then see it revoked.
-    const stored = await this.tokens.findByHashForUpdate(tokenHash, manager);
+    const stored = await this.findLocked(tokenHash, manager);
     if (stored === null) {
       return { kind: 'invalid' };
     }
     const now = new Date();
     if (stored.revokedAt !== null) {
-      await this.tokens.revokeFamily(stored.familyId, now, manager);
-      return { kind: 'reused', stored };
+      return this.handleRevoked(stored, now, manager);
     }
     if (stored.expiresAt <= now) {
       return { kind: 'invalid' };
@@ -115,6 +138,40 @@ export class RefreshTokenService {
     const next = await this.store(stored.userId, stored.familyId, manager);
     await this.tokens.markReplaced(stored.id, next.id, now, manager);
     return { kind: 'rotated', result: { userId: stored.userId, token: next.issued } };
+  }
+
+  /** A revoked token is either inside its one grace or reused; reuse revokes the family. */
+  private async handleRevoked(
+    stored: RefreshToken,
+    now: Date,
+    manager: EntityManager,
+  ): Promise<RotationOutcome> {
+    if (await this.isGraceEligible(stored, now, manager)) {
+      const sibling = await this.store(stored.userId, stored.familyId, manager);
+      await this.tokens.markGraceUsed(stored.id, now, manager);
+      return { kind: 'rotated', result: { userId: stored.userId, token: sibling.issued } };
+    }
+    await this.tokens.revokeFamily(stored.familyId, now, manager);
+    return { kind: 'reused', stored };
+  }
+
+  /**
+   * Rotated (not revoked with its family), recently, not graced before, and the family is
+   * still alive: a logout or a detected reuse since then must not be undone.
+   */
+  private async isGraceEligible(
+    stored: RefreshToken,
+    now: Date,
+    manager: EntityManager,
+  ): Promise<boolean> {
+    const rotatedAt = stored.revokedAt;
+    if (stored.replacedById === null || stored.graceUsedAt !== null || rotatedAt === null) {
+      return false;
+    }
+    if (now.getTime() - rotatedAt.getTime() >= REFRESH_REUSE_GRACE_MS || stored.expiresAt <= now) {
+      return false;
+    }
+    return this.tokens.hasLiveToken(stored.familyId, manager);
   }
 
   private async store(

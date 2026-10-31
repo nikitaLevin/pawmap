@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   type INestApplication,
+  Ip,
   NotFoundException,
   Post,
 } from '@nestjs/common';
@@ -12,7 +13,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { configureApp } from './app.setup.js';
+import { type AppSetupOptions, configureApp } from './app.setup.js';
 import { ConflictError } from './common/errors/domain-error.js';
 
 type App = Parameters<typeof request>[0];
@@ -42,6 +43,11 @@ class ProbeController {
   @Get('crash')
   crash(): never {
     throw new Error('connection to 10.0.0.3 refused');
+  }
+
+  @Get('ip')
+  ip(@Ip() ip: string): { readonly ip: string } {
+    return { ip };
   }
 
   @Post('echo')
@@ -140,5 +146,45 @@ describe('configureApp (REST envelope and error filter)', () => {
     const response = await request(app.getHttpServer()).get('/probe/data');
 
     expect(response.status).toBe(404);
+  });
+});
+
+describe('configureApp (trusted proxies)', () => {
+  const ipSchema = apiSuccessSchema(z.object({ ip: z.string() }));
+
+  async function resolvedIp(options: AppSetupOptions, forwardedFor: string): Promise<string> {
+    const moduleRef = await Test.createTestingModule({ controllers: [ProbeController] }).compile();
+    const app = configureApp(
+      moduleRef.createNestApplication<INestApplication<App>>({ logger: false }),
+      options,
+    );
+    await app.init();
+    try {
+      const response = await request(app.getHttpServer())
+        .get('/api/v1/probe/ip')
+        .set('X-Forwarded-For', forwardedFor);
+      return ipSchema.parse(response.body).data.ip;
+    } finally {
+      await app.close();
+    }
+  }
+
+  it('ignores X-Forwarded-For from outside Fly’s private network by default', async () => {
+    const ip = await resolvedIp({}, '203.0.113.9');
+
+    expect(ip).not.toBe('203.0.113.9');
+    expect(ip).toMatch(/127\.0\.0\.1|::1/);
+  });
+
+  it('takes the client address from X-Forwarded-For when the peer is a trusted proxy', async () => {
+    const ip = await resolvedIp({ trustedProxies: ['loopback'] }, '203.0.113.9');
+
+    expect(ip).toBe('203.0.113.9');
+  });
+
+  it('stops at the first untrusted hop, so a client cannot prepend a spoofed address', async () => {
+    const ip = await resolvedIp({ trustedProxies: ['loopback'] }, '198.51.100.1, 203.0.113.9');
+
+    expect(ip).toBe('203.0.113.9');
   });
 });

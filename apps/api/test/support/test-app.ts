@@ -16,6 +16,8 @@ export interface TestAppOptions {
   readonly redisUrl: string;
   /** Test-only controllers mounted next to the app's, e.g. a route behind `JwtAuthGuard`. */
   readonly controllers?: readonly Type[];
+  /** Overrides the proxies trusted for `X-Forwarded-For`; `loopback` stands in for Fly's network. */
+  readonly trustedProxies?: readonly string[];
 }
 
 /** A validated test env: real connection URLs, a throwaway signing key, silent logs. */
@@ -43,6 +45,7 @@ export async function createTestApp(options: TestAppOptions): Promise<HttpApp> {
     .compile();
   const app = configureApp(moduleRef.createNestApplication<HttpApp>({ logger: false }), {
     apiDocs: true,
+    ...(options.trustedProxies === undefined ? {} : { trustedProxies: options.trustedProxies }),
   });
   await app.init();
   await app.get(DataSource).runMigrations();

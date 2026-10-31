@@ -7,6 +7,10 @@ export interface RefreshToken {
   readonly expiresAt: Date;
   /** Set when the token is rotated or its family is revoked. */
   readonly revokedAt: Date | null;
+  /** The token this one was rotated into; `null` while live or when revoked with its family. */
+  readonly replacedById: string | null;
+  /** When this rotated token earned its one grace-window sibling (F8). */
+  readonly graceUsedAt: Date | null;
 }
 
 export interface NewRefreshToken {
