@@ -9,6 +9,14 @@ describe('clientIp', () => {
     );
   });
 
+  it('ignores a Fly-Client-IP from Fly’s private network and uses the address Express resolved', () => {
+    // A Flycast hop from the web app: Fly-Client-IP names the web machine, and req.ip is the
+    // browser address taken from X-Forwarded-For through the trusted proxy.
+    expect(clientIp({ headers: { 'fly-client-ip': 'fdaa:0:1:a7b::2' }, ip: '203.0.113.7' })).toBe(
+      '203.0.113.7',
+    );
+  });
+
   it('falls back to the socket address when the header is missing', () => {
     expect(clientIp({ headers: {}, ip: '127.0.0.1' })).toBe('127.0.0.1');
   });
