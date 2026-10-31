@@ -8,6 +8,10 @@ import { stubSystemColorScheme } from './src/test/system-color-scheme';
 stubSystemColorScheme('light');
 
 afterEach(() => {
+  // Specs that opt into `@vitest-environment node` have no DOM to reset.
+  if (typeof document === 'undefined') {
+    return;
+  }
   cleanup();
   stubSystemColorScheme('light');
   localStorage.clear();

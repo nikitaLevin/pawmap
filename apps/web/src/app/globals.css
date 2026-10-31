@@ -1,0 +1,116 @@
+/*
+ * pawmap design tokens ("Clay": one brand colour on warm, clay-tinted neutrals).
+ *
+ * Layer 1 — theme values. `:root` holds the light theme, `.dark` the dark one; next-themes puts
+ * the `dark` class on <html> (system preference or the user's choice). Components never use raw
+ * colours, only these names, so changing the palette means editing this file alone.
+ * `src/shared/theme/tokens.spec.ts` checks that both themes define the same tokens and that
+ * every text/background pair meets WCAG AA.
+ *
+ * Layer 2 — `@theme inline` maps the names to Tailwind utilities (`bg-primary`, `text-muted-
+ * foreground`, `rounded-lg`, `font-sans`, …).
+ */
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --radius: 1.25rem;
+
+  --background: #faf7f4;
+  --foreground: #2a1f1a;
+  --card: #ffffff;
+  --card-foreground: #2a1f1a;
+  --popover: #ffffff;
+  --popover-foreground: #2a1f1a;
+  --primary: #b4532a;
+  --primary-foreground: #ffffff;
+  --secondary: #f6e5dc;
+  --secondary-foreground: #8c3f1f;
+  --muted: #f2ece7;
+  --muted-foreground: #6b5d55;
+  --accent: #f2ece7;
+  --accent-foreground: #2a1f1a;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --border: #ece3dc;
+  --input: #9c8a7e;
+  --ring: #b4532a;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --background: #171210;
+  --foreground: #f6eee9;
+  --card: #211a16;
+  --card-foreground: #f6eee9;
+  --popover: #211a16;
+  --popover-foreground: #f6eee9;
+  --primary: #e58a5f;
+  --primary-foreground: #1e0f08;
+  --secondary: #3a251b;
+  --secondary-foreground: #f5bfa4;
+  --muted: #2a211c;
+  --muted-foreground: #b3a49a;
+  --accent: #2a211c;
+  --accent-foreground: #f6eee9;
+  --destructive: #f97066;
+  --destructive-foreground: #1e0f08;
+  --border: #352a24;
+  --input: #7a6a60;
+  --ring: #e58a5f;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Set by next/font in app/layout.tsx. */
+  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sm: calc(var(--radius) - 8px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* One visible focus style for every interactive element (WCAG 2.4.7 / 2.4.13). */
+  :focus-visible {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}

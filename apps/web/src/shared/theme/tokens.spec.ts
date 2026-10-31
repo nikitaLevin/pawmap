@@ -1,3 +1,5 @@
+// @vitest-environment node
+// Reads the stylesheet from disk; jsdom would turn import.meta.url into an http URL.
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
@@ -53,9 +55,7 @@ describe('design tokens (globals.css)', () => {
     });
 
     it.each(NON_TEXT_PAIRS)('%s on %s meets AA for UI components', (fg, bg) => {
-      expect(contrastRatio(token(theme, fg), token(theme, bg))).toBeGreaterThanOrEqual(
-        AA_NON_TEXT,
-      );
+      expect(contrastRatio(token(theme, fg), token(theme, bg))).toBeGreaterThanOrEqual(AA_NON_TEXT);
     });
   });
 });
