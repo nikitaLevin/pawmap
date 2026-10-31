@@ -152,6 +152,21 @@ describe('refresh rotation transactions against real Postgres', () => {
       expect((await tokensOf(email)).filter((token) => token.revoked_at === null)).toEqual([]);
     });
 
+    it('revokes the grace sibling once the successor is rotated, so the sibling is then reuse', async () => {
+      const { email, refreshToken: first } = await registerUser(http());
+      const successor = refreshTokenFrom(await refresh(http(), first));
+      const sibling = refreshTokenFrom(await refresh(http(), first));
+
+      const next = await refresh(http(), successor);
+      const live = (await tokensOf(email)).filter((token) => token.revoked_at === null);
+      const siblingAfter = await refresh(http(), sibling);
+
+      expect(next.status).toBe(200);
+      expect(live).toHaveLength(1);
+      expect(siblingAfter.status).toBe(401);
+      expect((await refresh(http(), refreshTokenFrom(next))).status).toBe(401);
+    });
+
     it('lets two concurrent refreshes of one token both succeed (two tabs on load)', async () => {
       const { email, refreshToken } = await registerUser(http());
 
