@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { type EntityManager, IsNull, Repository } from 'typeorm';
+import { type EntityManager, IsNull, Not, Repository } from 'typeorm';
 
 import { type NewRefreshToken, type RefreshToken } from './refresh-token.js';
 import { RefreshTokenEntity } from './refresh-token.entity.js';
@@ -25,6 +25,13 @@ export interface RefreshTokensRepository {
   markGraceUsed(id: string, at: Date, manager: EntityManager): Promise<void>;
   /** Whether the family still has a live token, i.e. it was not revoked (logout, reuse). */
   hasLiveToken(familyId: string, manager: EntityManager): Promise<boolean>;
+  /** Revokes the other live children of `parentId`: the grace sibling of `exceptId` (F8). */
+  revokeSiblings(
+    parentId: string,
+    exceptId: string,
+    at: Date,
+    manager: EntityManager,
+  ): Promise<void>;
   /** Revokes every still-live token in the family. */
   revokeFamily(familyId: string, at: Date, manager: EntityManager): Promise<void>;
 }
@@ -38,6 +45,7 @@ function toRefreshToken(entity: RefreshTokenEntity): RefreshToken {
     revokedAt: entity.revokedAt,
     replacedById: entity.replacedById,
     graceUsedAt: entity.graceUsedAt,
+    parentId: entity.parentId,
   };
 }
 
@@ -92,6 +100,19 @@ export class TypeOrmRefreshTokensRepository implements RefreshTokensRepository {
 
   async hasLiveToken(familyId: string, manager: EntityManager): Promise<boolean> {
     return manager.exists(RefreshTokenEntity, { where: { familyId, revokedAt: IsNull() } });
+  }
+
+  async revokeSiblings(
+    parentId: string,
+    exceptId: string,
+    at: Date,
+    manager: EntityManager,
+  ): Promise<void> {
+    await manager.update(
+      RefreshTokenEntity,
+      { parentId, id: Not(exceptId), revokedAt: IsNull() },
+      { revokedAt: at },
+    );
   }
 
   async revokeFamily(familyId: string, at: Date, manager: EntityManager): Promise<void> {

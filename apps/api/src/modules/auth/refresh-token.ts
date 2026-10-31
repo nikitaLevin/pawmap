@@ -11,6 +11,8 @@ export interface RefreshToken {
   readonly replacedById: string | null;
   /** When this rotated token earned its one grace-window sibling (F8). */
   readonly graceUsedAt: Date | null;
+  /** The token this one was rotated or graced from; `null` for the first token of a login. */
+  readonly parentId: string | null;
 }
 
 export interface NewRefreshToken {
@@ -19,4 +21,5 @@ export interface NewRefreshToken {
   readonly familyId: string;
   readonly tokenHash: string;
   readonly expiresAt: Date;
+  readonly parentId: string | null;
 }

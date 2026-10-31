@@ -115,9 +115,9 @@ describe('refresh rotation transactions against real Postgres', () => {
   });
 
   describe('grace window for a just-rotated token (F8)', () => {
-    it('gives a re-presented token a new token in the same family, and both stay usable', async () => {
+    it('gives a re-presented token a new token in the same family that continues the session', async () => {
       const { email, refreshToken: first } = await registerUser(http());
-      const winner = refreshTokenFrom(await refresh(http(), first));
+      await refresh(http(), first);
 
       const graced = await refresh(http(), first);
 
@@ -125,7 +125,6 @@ describe('refresh rotation transactions against real Postgres', () => {
       const tokens = await tokensOf(email);
       expect(new Set(tokens.map((token) => token.family_id)).size).toBe(1);
       expect(tokens.filter((token) => token.revoked_at === null)).toHaveLength(2);
-      expect((await refresh(http(), winner)).status).toBe(200);
       expect((await refresh(http(), refreshTokenFrom(graced))).status).toBe(200);
     });
 

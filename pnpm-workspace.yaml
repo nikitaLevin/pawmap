@@ -8,5 +8,7 @@ allowBuilds:
   cpu-features: false
   protobufjs: false
   ssh2: false
+  # Serwist's service worker bundler: the binary comes from the @esbuild/<platform> package.
+  esbuild: false
   # swagger-ui-dist: install-time telemetry only.
   '@scarf/scarf': false
