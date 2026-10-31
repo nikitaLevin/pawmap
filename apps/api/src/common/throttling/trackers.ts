@@ -13,6 +13,8 @@ interface RequestLike {
   readonly headers?: Readonly<Record<string, string | string[] | undefined>>;
   readonly ip?: string | undefined;
   readonly body?: unknown;
+  readonly originalUrl?: string;
+  readonly url?: string;
 }
 
 /**
@@ -25,17 +27,58 @@ interface RequestLike {
  * Anything else falls back to the peer.
  */
 export function clientIp(req: RequestLike): string {
+  return resolveClientIp(req).ip;
+}
+
+/** Where {@link clientIp} found the address; `peer` behind Fly means F5 has regressed. */
+export type ClientIpSource = 'edge' | 'forwarded' | 'peer';
+
+export interface ResolvedClientIp {
+  readonly ip: string;
+  readonly source: ClientIpSource;
+}
+
+export function resolveClientIp(req: RequestLike): ResolvedClientIp {
   const flyClientIp = req.headers?.[FLY_CLIENT_IP_HEADER];
   if (typeof flyClientIp === 'string' && isIP(flyClientIp) !== 0) {
     if (!isInternalAddress(flyClientIp)) {
-      return flyClientIp;
+      return { ip: flyClientIp, source: 'edge' };
     }
     const forwarded = isFlyPrivateAddress(flyClientIp) ? forwardedBrowser(req) : undefined;
     if (forwarded !== undefined) {
-      return forwarded;
+      return { ip: forwarded, source: 'forwarded' };
     }
   }
-  return req.ip ?? 'unknown';
+  return { ip: req.ip ?? 'unknown', source: 'peer' };
+}
+
+export interface IpTrackerOptions {
+  /** True behind Fly, where every client request should carry a usable address. */
+  readonly warnOnPeerFallback: boolean;
+  readonly warn: (context: object) => void;
+}
+
+/** Paths whose rate limits must see the browser: the rewrites in `apps/web/src/config/http.ts`. */
+const CLIENT_FACING_PATH = /^\/(?:api\/v1|graphql)(?:[/?]|$)/;
+
+/**
+ * The per-IP throttler's tracker. Behind Fly, falling back to the peer (Fly's proxy) puts every
+ * client in one bucket, so it is logged as a warning: a silent F5 regression shows up in the logs.
+ */
+export function createIpTracker(options: IpTrackerOptions): (req: RequestLike) => string {
+  return (req) => {
+    const resolved = resolveClientIp(req);
+    const url = req.originalUrl ?? req.url ?? '';
+    if (resolved.source === 'peer' && options.warnOnPeerFallback && CLIENT_FACING_PATH.test(url)) {
+      options.warn({
+        msg: 'Rate-limit client address fell back to the connecting peer (F5)',
+        // The path only: query strings may carry data that must not be logged (F1).
+        path: url.split('?')[0],
+        peer: resolved.ip,
+      });
+    }
+    return resolved.ip;
+  };
 }
 
 /** The first `X-Forwarded-For` entry, if it is a public address. */

@@ -1,11 +1,13 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { minutes, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { type Redis } from 'ioredis';
 
 import { REDIS_CLIENT } from '../../infra/redis/redis-client.js';
 import { RedisThrottlerStorage } from '../../infra/redis/redis-throttler.storage.js';
-import { clientIp, emailTracker, hasEmailInBody } from './trackers.js';
+import { type Env } from '../../config/env.js';
+import { ENV } from '../../config/env.module.js';
+import { createIpTracker, emailTracker, hasEmailInBody } from './trackers.js';
 
 /**
  * Throttler names; routes tighten them with `@Throttle({ [IP_THROTTLER]: … })`. The IP one is
@@ -18,6 +20,8 @@ const DEFAULT_IP_LIMIT_PER_MINUTE = 100;
 const DEFAULT_EMAIL_LIMIT_PER_15_MIN = 20;
 const EMAIL_WINDOW_MIN = 15;
 
+const logger = new Logger('ClientIp');
+
 /**
  * Rate limiting on every REST route (PLAN §5.2), counted in Redis. Two throttlers:
  * - `default`: per client address, everywhere.
@@ -27,15 +31,20 @@ const EMAIL_WINDOW_MIN = 15;
 @Module({
   imports: [
     ThrottlerModule.forRootAsync({
-      inject: [REDIS_CLIENT],
-      useFactory: (redis: Redis) => ({
+      inject: [REDIS_CLIENT, ENV],
+      useFactory: (redis: Redis, env: Env) => ({
         storage: new RedisThrottlerStorage(redis),
         throttlers: [
           {
             name: IP_THROTTLER,
             ttl: minutes(1),
             limit: DEFAULT_IP_LIMIT_PER_MINUTE,
-            getTracker: clientIp,
+            getTracker: createIpTracker({
+              warnOnPeerFallback: env.FLY_APP_NAME !== undefined,
+              warn: (context) => {
+                logger.warn(context);
+              },
+            }),
           },
           {
             name: EMAIL_THROTTLER,

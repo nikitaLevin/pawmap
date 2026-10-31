@@ -1,5 +1,6 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 
 import { uniqueIp as publicIp } from '../support/auth-client.js';
 import { started } from '../support/started.js';
@@ -111,5 +112,44 @@ describe('client address for per-IP rate limits', () => {
     const second = await remaining(http(), { 'X-Forwarded-For': publicIp() });
 
     expect(second).toBeLessThan(first);
+  });
+});
+
+describe('warning when the client address falls back to the peer behind Fly', () => {
+  let database: TestDatabase | undefined;
+  let app: HttpApp | undefined;
+
+  beforeAll(async () => {
+    database = await createTestDatabase(inject('postgresAdminUrl'));
+    app = await createTestApp({
+      databaseUrl: database.url,
+      redisUrl: inject('redisUrl'),
+      flyAppName: 'pawmap-api',
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await database?.drop();
+  });
+
+  it('logs a warning naming the path when no usable address arrives', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await refresh(started(app, 'app'), {});
+
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ path: '/api/v1/auth/refresh' }));
+  });
+
+  it('stays quiet when the web app forwarded the browser address', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await refresh(started(app, 'app'), viaWeb(publicIp()));
+
+    expect(warn).not.toHaveBeenCalled();
   });
 });

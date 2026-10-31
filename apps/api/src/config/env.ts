@@ -38,6 +38,8 @@ export const envSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   JWT_PRIVATE_KEY: jwtPrivateKeySchema,
+  /** Set by Fly on every machine; its presence means the app runs behind Fly's proxy. */
+  FLY_APP_NAME: z.string().min(1).optional(),
 });
 
 /** The subset the TypeORM CLI needs, so migrations run without the rest of the app's config. */
