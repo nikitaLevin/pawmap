@@ -393,6 +393,9 @@ importers:
       tailwind-merge:
         specifier: ^3.7.0
         version: 3.7.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@playwright/test':
         specifier: ^1.64.1
@@ -444,7 +447,7 @@ importers:
         version: 8.5.32
       serwist:
         specifier: ^9.5.13
-        version: 9.5.13(browserslist@4.29.3)(typescript@6.0.3)
+        version: 9.5.13(browserslist@4.29.4)(typescript@6.0.3)
       tailwindcss:
         specifier: ^4.3.3
         version: 4.3.3
@@ -8143,6 +8146,10 @@ snapshots:
     optionalDependencies:
       browserslist: 4.29.3
 
+  '@serwist/utils@9.5.13(browserslist@4.29.4)':
+    optionalDependencies:
+      browserslist: 4.29.4
+
   '@serwist/window@9.5.13(browserslist@4.29.3)(typescript@6.0.3)':
     dependencies:
       '@types/trusted-types': 2.0.7
@@ -11324,6 +11331,15 @@ snapshots:
   serwist@9.5.13(browserslist@4.29.3)(typescript@6.0.3):
     dependencies:
       '@serwist/utils': 9.5.13(browserslist@4.29.3)
+      idb: 8.0.3
+    optionalDependencies:
+      typescript: 6.0.3
+    transitivePeerDependencies:
+      - browserslist
+
+  serwist@9.5.13(browserslist@4.29.4)(typescript@6.0.3):
+    dependencies:
+      '@serwist/utils': 9.5.13(browserslist@4.29.4)
       idb: 8.0.3
     optionalDependencies:
       typescript: 6.0.3
