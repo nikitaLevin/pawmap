@@ -22,6 +22,18 @@ describe('HomeScreen', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Hi, Alex' })).toBeInTheDocument();
   });
 
+  it('links to the map preview', async () => {
+    const { manager, wrapper } = authHarness();
+    await manager.login({ email: 'alex@example.com', password: 'pw' });
+
+    render(<HomeScreen />, { wrapper });
+
+    expect(screen.getByRole('link', { name: 'Open the map preview' })).toHaveAttribute(
+      'href',
+      '/map',
+    );
+  });
+
   it('logs out and leaves the redirect to the auth gate (one navigation, not two)', async () => {
     const { api, manager, wrapper } = authHarness();
     await manager.login({ email: 'alex@example.com', password: 'pw' });

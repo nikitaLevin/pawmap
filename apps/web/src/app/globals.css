@@ -108,6 +108,13 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  /* MapLibre's zoom and attribution buttons are 29 px; touch targets are at least 44 px. */
+  .maplibregl-ctrl-group button,
+  .maplibregl-ctrl-attrib-button {
+    width: 44px;
+    height: 44px;
+  }
+
   /* One visible focus style for every interactive element (WCAG 2.4.7 / 2.4.13). */
   :focus-visible {
     outline: 3px solid var(--color-ring);

@@ -17,3 +17,17 @@ const NEVER_CACHED = /^\/(?:api\/|graphql(?:[/?]|$))/;
 export function isNeverCachedPath(pathname: string): boolean {
   return NEVER_CACHED.test(pathname);
 }
+
+interface RequestTarget {
+  readonly url: URL;
+  readonly sameOrigin: boolean;
+}
+
+/**
+ * The service worker's network-only rule, checked before Serwist's `defaultCache`: API calls,
+ * and every cross-origin request (map tiles now, storage photos from step 11), which the
+ * default caches would otherwise keep, query-string credentials included (step 6 note).
+ */
+export function isNetworkOnly({ url, sameOrigin }: RequestTarget): boolean {
+  return !sameOrigin || isNeverCachedPath(url.pathname);
+}

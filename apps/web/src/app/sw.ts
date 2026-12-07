@@ -2,7 +2,7 @@
 import { defaultCache } from '@serwist/turbopack/worker';
 import { NetworkOnly, type PrecacheEntry, Serwist, type SerwistGlobalConfig } from 'serwist';
 
-import { isNeverCachedPath, OFFLINE_PATH } from '@/config/pwa';
+import { isNetworkOnly, OFFLINE_PATH } from '@/config/pwa';
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -14,7 +14,7 @@ declare const self: ServiceWorkerGlobalScope;
 
 /**
  * The service worker (PLAN §7): precaches the app shell, serves the offline page when a
- * navigation fails, and never caches API or GraphQL responses.
+ * navigation fails, and never caches API or GraphQL responses or cross-origin requests.
  */
 const serwist = new Serwist({
   // Injected at build time; empty only if the build skipped precaching.
@@ -24,7 +24,7 @@ const serwist = new Serwist({
   navigationPreload: true,
   runtimeCaching: [
     {
-      matcher: ({ url, sameOrigin }) => sameOrigin && isNeverCachedPath(url.pathname),
+      matcher: isNetworkOnly,
       handler: new NetworkOnly(),
     },
     ...defaultCache,

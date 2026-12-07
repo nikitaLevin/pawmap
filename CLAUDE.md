@@ -71,7 +71,7 @@ Next.js 16 differs from older versions; before changing `apps/web`, follow @apps
 
 Requires Node ≥ 22.12 and pnpm via corepack (`corepack enable pnpm`; the version is pinned in `package.json`).
 
-**Works now (steps 1–6):**
+**Works now (steps 1–6a):**
 
 ```bash
 pnpm install
@@ -90,6 +90,7 @@ pnpm --filter api test --coverage      # per-package coverage gates: 80% api/not
 pnpm turbo test:int                    # integration tests (Testcontainers; needs Docker, not the compose stack)
 pnpm --filter web test:e2e              # Playwright against the running compose `full` profile (install once: pnpm --filter web exec playwright install chromium)
 pnpm format:check                      # Prettier (Markdown is excluded on purpose)
+pnpm --filter @pawmap/web screenshots:map  # docs/screenshots/ from production (existing account in apps/web/.env.screenshots, gitignored)
 
 pnpm --filter api db:generate -- add-users  # migration from entity changes (kebab-case name), then
                                             # register it in src/infra/db/migrations/index.ts and review the SQL

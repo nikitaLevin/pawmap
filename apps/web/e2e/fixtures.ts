@@ -41,9 +41,50 @@ export async function registerThroughForm(page: Page, owner: Owner): Promise<voi
   await expect(page.getByRole('heading', { level: 1, name: `Hi, ${owner.name}` })).toBeVisible();
 }
 
+/** Records Content-Security-Policy violations from the first script on, in every document. */
+export async function recordCspViolations(page: Page): Promise<() => Promise<string[]>> {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { __cspViolations: seen });
+    document.addEventListener('securitypolicyviolation', (event) => {
+      seen.push(`${event.violatedDirective} ${event.blockedURI} at ${event.sourceFile}`);
+    });
+  });
+  return () =>
+    page.evaluate(() => (window as unknown as { __cspViolations: string[] }).__cspViolations);
+}
+
+/** Collects `console.error` messages and uncaught page errors. */
+export function recordConsoleErrors(page: Page): () => string[] {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      errors.push(message.text());
+    }
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+  return () => [...errors];
+}
+
+/** The app's own API calls, the only requests whose client address the API looks at. */
+function isOwnApiCall(url: URL, appOrigin: string): boolean {
+  return (
+    url.origin === appOrigin && (url.pathname.startsWith('/api/') || url.pathname === '/graphql')
+  );
+}
+
 export const test = base.extend({
-  extraHTTPHeaders: async ({ extraHTTPHeaders }, provide) => {
-    await provide({ ...extraHTTPHeaders, 'Fly-Client-IP': uniqueClientIp() });
+  // Only on the app's API calls, not as `extraHTTPHeaders`: a custom header on a cross-origin
+  // request (map tiles) forces a CORS preflight that a browser never sends in real use.
+  context: async ({ context, baseURL }, provide) => {
+    const appOrigin = new URL(baseURL ?? 'http://localhost:3000').origin;
+    const clientIp = uniqueClientIp();
+    await context.route(
+      (url) => isOwnApiCall(url, appOrigin),
+      (route) =>
+        route.continue({ headers: { ...route.request().headers(), 'fly-client-ip': clientIp } }),
+    );
+    await provide(context);
   },
 });
 
