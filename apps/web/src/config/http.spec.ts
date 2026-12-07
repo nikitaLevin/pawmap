@@ -6,6 +6,19 @@ import {
   DEFAULT_API_INTERNAL_URL,
   resolveApiInternalUrl,
 } from './http';
+import { MAP_TILE_ORIGIN } from './map';
+
+/** The CSP as directive → sources, so a test pins a directive's exact list. */
+function cspDirectives(dev: boolean): Map<string, string[]> {
+  const [rule] = buildSecurityHeaders({ dev });
+  const csp = headerValue(rule?.headers ?? [], 'Content-Security-Policy');
+  return new Map(
+    csp.split('; ').map((directive) => {
+      const [name = '', ...sources] = directive.split(' ');
+      return [name, sources];
+    }),
+  );
+}
 
 function headerValue(headers: readonly { key: string; value: string }[], key: string): string {
   const header = headers.find((candidate) => candidate.key === key);
@@ -62,6 +75,26 @@ describe('buildSecurityHeaders', () => {
     expect(csp).toContain("base-uri 'self'");
     expect(csp).toContain("form-action 'self'");
     expect(csp).not.toContain('unsafe-eval');
+  });
+
+  it('lets the map load style, tiles, glyphs and sprites from the tile origin only', () => {
+    const csp = cspDirectives(false);
+
+    expect(csp.get('connect-src')).toEqual(["'self'", MAP_TILE_ORIGIN]);
+    expect(csp.get('img-src')).toEqual(["'self'", 'data:', 'blob:', MAP_TILE_ORIGIN]);
+  });
+
+  it('runs workers (service worker, MapLibre) from the own origin only', () => {
+    expect(cspDirectives(false).get('worker-src')).toEqual(["'self'"]);
+  });
+
+  it('keeps scripts, styles, fonts and the default source on the own origin', () => {
+    const csp = cspDirectives(false);
+
+    expect(csp.get('default-src')).toEqual(["'self'"]);
+    expect(csp.get('script-src')).toEqual(["'self'", "'unsafe-inline'"]);
+    expect(csp.get('style-src')).toEqual(["'self'", "'unsafe-inline'"]);
+    expect(csp.get('font-src')).toEqual(["'self'"]);
   });
 
   it('allows eval and the HMR websocket only in development', () => {

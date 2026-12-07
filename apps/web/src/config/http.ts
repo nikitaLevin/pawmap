@@ -3,6 +3,8 @@
  * they are unit-tested; Next evaluates them at build time, so `API_INTERNAL_URL` is a build arg.
  */
 
+import { MAP_TILE_ORIGIN } from './map';
+
 export const DEFAULT_API_INTERNAL_URL = 'http://localhost:3001';
 
 /** Two years, the value the HSTS preload list asks for. */
@@ -67,15 +69,22 @@ export function buildSecurityHeaders({ dev }: { readonly dev: boolean }): Header
   ];
 }
 
+/**
+ * The map (step 6a) adds only the tile origin: `connect-src` for the style, tiles and glyphs
+ * (fetched, also from MapLibre's worker, which gets this same header) and `img-src` for the
+ * sprites. MapLibre's worker is served from our origin (`features/map/walk-map.tsx`), so
+ * `worker-src` needs no `blob:` and the map needs no inline script or eval: F10's nonce-based
+ * `script-src` (step 11) leaves it untouched.
+ */
 function contentSecurityPolicy(dev: boolean): string {
   // React Refresh evaluates code and the dev server pushes updates over a websocket.
   const scriptSrc = dev ? "'self' 'unsafe-inline' 'unsafe-eval'" : "'self' 'unsafe-inline'";
-  const connectSrc = dev ? "'self' ws:" : "'self'";
+  const connectSrc = dev ? `'self' ${MAP_TILE_ORIGIN} ws:` : `'self' ${MAP_TILE_ORIGIN}`;
   return [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    `img-src 'self' data: blob: ${MAP_TILE_ORIGIN}`,
     "font-src 'self'",
     `connect-src ${connectSrc}`,
     "worker-src 'self'",

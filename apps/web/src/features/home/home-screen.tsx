@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 
 import { useAuth } from '@/features/auth/auth-provider';
@@ -24,7 +25,12 @@ export function HomeScreen() {
   return (
     <main className="mx-auto grid max-w-md gap-6 p-6">
       <h1 className="text-3xl font-bold">Hi, {name}</h1>
-      <p className="text-muted-foreground">The walk map arrives soon. Your account is ready.</p>
+      <p className="text-muted-foreground">
+        Live walks arrive soon. Meanwhile, take a look at the map with demo dogs.
+      </p>
+      <Button asChild size="lg">
+        <Link href="/map">Open the map preview</Link>
+      </Button>
       {logoutFailed ? (
         <p role="alert" className="text-sm text-destructive">
           Could not log out. Check your connection and try again; you are still signed in.

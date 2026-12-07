@@ -19,6 +19,8 @@ export default defineConfig({
         'src/app/icon.tsx',
         'src/app/apple-icon.tsx',
         'src/app/serwist/**',
+        // MapLibre needs WebGL; specs mock it, `e2e/map.spec.ts` drives the real one.
+        'src/features/map/walk-map.tsx',
       ],
       thresholds: { lines: 70, branches: 70 },
     },

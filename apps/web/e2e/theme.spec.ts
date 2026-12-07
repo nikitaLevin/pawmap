@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 
-import { expect, test } from './fixtures';
+import { expect, recordCspViolations, test } from './fixtures';
 
 /** `--background` of the two themes in `src/app/globals.css` (`:root` and `.dark`). */
 const LIGHT_BACKGROUND = 'rgb(250, 247, 244)';
@@ -8,19 +8,6 @@ const DARK_BACKGROUND = 'rgb(23, 18, 16)';
 
 function bodyBackground(page: Page): Promise<string> {
   return page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-}
-
-/** Records Content-Security-Policy violations from the first script on, in every document. */
-async function recordCspViolations(page: Page): Promise<() => Promise<string[]>> {
-  await page.addInitScript(() => {
-    const seen: string[] = [];
-    Object.assign(window, { __cspViolations: seen });
-    document.addEventListener('securitypolicyviolation', (event) => {
-      seen.push(`${event.violatedDirective} ${event.blockedURI} at ${event.sourceFile}`);
-    });
-  });
-  return () =>
-    page.evaluate(() => (window as unknown as { __cspViolations: string[] }).__cspViolations);
 }
 
 test.describe('on a device in dark mode', () => {
