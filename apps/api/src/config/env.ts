@@ -2,6 +2,8 @@ import { createPrivateKey } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { isDevJwtKey } from './dev-jwt-key.js';
+
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 const DEFAULT_PORT = 3001;
 const MAX_PORT = 65_535;
@@ -30,8 +32,7 @@ const jwtPrivateKeySchema = z
     message: `must be an RSA private key in PEM format, at least ${String(MIN_RSA_MODULUS_BITS)} bits`,
   });
 
-/** API environment. Validated once at boot; the app refuses to start when it does not parse. */
-export const envSchema = z.object({
+const envObjectSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_PORT),
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
@@ -42,8 +43,20 @@ export const envSchema = z.object({
   FLY_APP_NAME: z.string().min(1).optional(),
 });
 
+/** API environment. Validated once at boot; the app refuses to start when it does not parse. */
+export const envSchema = envObjectSchema.superRefine((env, ctx) => {
+  if (env.NODE_ENV === 'production' && isDevJwtKey(env.JWT_PRIVATE_KEY)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['JWT_PRIVATE_KEY'],
+      message:
+        'is the public development key from .env.example; production needs its own (fly secrets set JWT_PRIVATE_KEY=...)',
+    });
+  }
+});
+
 /** The subset the TypeORM CLI needs, so migrations run without the rest of the app's config. */
-export const databaseEnvSchema = envSchema.pick({ DATABASE_URL: true });
+export const databaseEnvSchema = envObjectSchema.pick({ DATABASE_URL: true });
 
 export type Env = Readonly<z.infer<typeof envSchema>>;
 export type EnvSource = Readonly<Record<string, string | undefined>>;

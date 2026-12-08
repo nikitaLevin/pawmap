@@ -1,0 +1,11 @@
+# DEV ONLY — public, never use in production.
+# The RS256 signing key in apps/api/.env.example and docker/compose.yml is a deliberately public,
+# local-only key. The API refuses to boot with it when NODE_ENV=production
+# (apps/api/src/config/dev-jwt-key.ts compares public-key fingerprints). Production sets its own
+# with `fly secrets set JWT_PRIVATE_KEY=...`.
+# One fingerprint per commit that added or changed the key line. Anything else gitleaks finds,
+# including a new copy of this key, still fails the CI secrets job.
+ba2800a138d0ca315fd2e5738e710ff333b8c79a:apps/api/.env.example:private-key:12
+ba2800a138d0ca315fd2e5738e710ff333b8c79a:docker/compose.yml:private-key:14
+0458dc958b3d2d2a4b9044bb375c6d7e190d1718:apps/api/.env.example:private-key:12
+0458dc958b3d2d2a4b9044bb375c6d7e190d1718:docker/compose.yml:private-key:14

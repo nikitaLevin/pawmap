@@ -1,4 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { parseEnv as parseDotenv } from 'node:util';
 
 import { describe, expect, it } from 'vitest';
 
@@ -67,6 +69,41 @@ describe('parseEnv JWT_PRIVATE_KEY', () => {
     expect(() => parseEnv({ ...VALID_SOURCE, JWT_PRIVATE_KEY: weakKey })).toThrow(
       expect.objectContaining({ message: expect.not.stringContaining(keyLine) as unknown }),
     );
+  });
+});
+
+describe('parseEnv JWT_PRIVATE_KEY in production', () => {
+  const devKey = (): string => {
+    const dotenv = readFileSync(new URL('../../.env.example', import.meta.url), 'utf8');
+    return parseDotenv(dotenv).JWT_PRIVATE_KEY ?? '';
+  };
+
+  it('refuses the public dev key from .env.example', () => {
+    expect(() =>
+      parseEnv({ ...VALID_SOURCE, NODE_ENV: 'production', JWT_PRIVATE_KEY: devKey() }),
+    ).toThrow(/JWT_PRIVATE_KEY: is the public development key/);
+  });
+
+  it('never echoes the dev key material in the error', () => {
+    const keyLine = devKey().replaceAll('\\n', '\n').split('\n')[1] ?? '';
+
+    expect(() =>
+      parseEnv({ ...VALID_SOURCE, NODE_ENV: 'production', JWT_PRIVATE_KEY: devKey() }),
+    ).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining(keyLine) as unknown }),
+    );
+  });
+
+  it('accepts a key of its own', () => {
+    const env = parseEnv({ ...VALID_SOURCE, NODE_ENV: 'production' });
+
+    expect(env.NODE_ENV).toBe('production');
+  });
+
+  it.each(['development', 'test'])('accepts the dev key when NODE_ENV is %s', (nodeEnv) => {
+    const env = parseEnv({ ...VALID_SOURCE, NODE_ENV: nodeEnv, JWT_PRIVATE_KEY: devKey() });
+
+    expect(env.NODE_ENV).toBe(nodeEnv);
   });
 });
 
