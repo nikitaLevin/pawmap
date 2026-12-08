@@ -201,7 +201,7 @@ flowchart LR
     - Sockets get the ack `{ error: { code: 'EMAIL_NOT_VERIFIED' } }`.
   - **No DB lookup:** the guard reads the `ev` (email verified) claim from the access JWT. A claim can only be stale in the safe direction, because an account never goes from verified to unverified in the MVP. `POST /auth/verify-email` returns a fresh access token, so the change applies at once.
   - **Allowlist:** the operations unverified users may call are listed in one file, `common/auth/verification-exempt.ts`.
-- **Access tokens** are RS256 JWTs signed with `JWT_PRIVATE_KEY`; the API verifies them with the derived public key. The plan first said EdDSA, but `jsonwebtoken` (behind `passport-jwt`) does not support it (step 4).
+- **Access tokens** are RS256 JWTs signed with `JWT_PRIVATE_KEY`; the API verifies them with the derived public key. The plan first said EdDSA, but `jsonwebtoken` (behind `passport-jwt`) does not support it (step 4). The key in `apps/api/.env.example` and `docker/compose.yml` is public and for local use only: the API refuses to boot with it when `NODE_ENV=production` (`config/dev-jwt-key.ts` compares SHA-256 fingerprints of the public key, so a re-encoded PEM is caught too).
 - **Authorization.** A JWT guard for users: `JwtAuthGuard` for REST and `GqlAuthGuard` for GraphQL, both using the same passport-jwt strategy. `@Roles('admin')` + `RolesGuard` protect `/admin/*`; the guard **reads the role from the DB** on every admin request, so removing someone's admin role takes effect at once.
 
 ### 3.2 Walk mode: Redis data model
@@ -878,8 +878,8 @@ The admin route-table test works the same way for `@Roles('admin')` on `/admin/*
 4. **integration**: `turbo run test:int` (Testcontainers on the runner) for `api` and `notifications`.
 5. **contracts**: schema, codegen and migration drift checks (§10.4).
 6. **build**: `turbo run build`, plus a Docker build of all three images from `turbo prune` output (no push), so Dockerfile breakage is caught on the PR.
-7. **e2e**: `docker compose --profile full up -d` → Playwright. Traces, screenshots and the Mailpit log are uploaded on failure.
-8. **security**: `pnpm audit --prod` (high and critical fail), plus a secret scan (gitleaks).
+7. **e2e**: `docker compose --profile full up -d` → Playwright. Traces, screenshots and the Mailpit log are uploaded on failure. The `full` profile runs the production image with `NODE_ENV=test`, because the API refuses the public dev key under `production` (the only other difference is that Swagger is served).
+8. **security**: `pnpm audit --prod` (high and critical fail), plus a secret scan (gitleaks). The secret scan is in (job `secrets`): a pinned, checksum-verified gitleaks binary scans the full git history (`fetch-depth: 0`, `--log-opts=--all`). `.gitleaksignore` allowlists only the public dev JWT key, one fingerprint per commit that touched it. `pnpm audit` is still to come.
 
 ### 10.6 CD (`deploy.yml`, push to `main` after CI passes)
 

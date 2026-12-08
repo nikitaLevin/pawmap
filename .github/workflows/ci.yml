@@ -1,6 +1,6 @@
 # PLAN §10.5. Every push to any branch (PR branches included) runs the full pipeline.
 # A green run on main triggers .github/workflows/deploy.yml.
-# Later steps add contracts (schema/codegen drift) and security jobs.
+# Later steps add contracts (schema/codegen drift) and more security jobs.
 name: CI
 
 on:
@@ -19,6 +19,29 @@ env:
   TURBO_TELEMETRY_DISABLED: '1'
 
 jobs:
+  secrets:
+    name: Secret scan (gitleaks, full history)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every commit, not just the tip
+      # The pinned release binary, checksum-verified; no third-party action or licence key needed.
+      - name: Install gitleaks
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$tarball" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  ${tarball}" | sha256sum --check --strict
+          tar -xzf "$tarball" gitleaks
+          sudo install gitleaks /usr/local/bin/gitleaks
+      # .gitleaksignore allowlists only the public dev JWT key (see the file).
+      - name: Scan the full git history
+        run: gitleaks git . --redact --no-banner --exit-code 1 --log-opts="--all"
+
   static-and-unit:
     name: Lint, typecheck, unit tests, build
     runs-on: ubuntu-24.04
