@@ -8,6 +8,8 @@ allowBuilds:
   cpu-features: false
   protobufjs: false
   ssh2: false
+  # Apollo Server's protobufjs fork: the postinstall only prints a version-scheme warning.
+  '@apollo/protobufjs': false
   # Serwist's service worker bundler: the binary comes from the @esbuild/<platform> package.
   esbuild: false
   # swagger-ui-dist: install-time telemetry only.
