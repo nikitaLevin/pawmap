@@ -26,6 +26,15 @@
       "dependsOn": ["^build"],
       "cache": false,
       "passThroughEnv": ["DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "TESTCONTAINERS_*"]
+    },
+    "codegen": {
+      "inputs": [
+        "$TURBO_ROOT$/apps/api/src/schema.gql",
+        "codegen.ts",
+        "src/**/*.{ts,tsx}",
+        "!src/graphql/generated/**"
+      ],
+      "outputs": ["src/graphql/generated/**"]
     }
   }
 }

@@ -76,6 +76,17 @@ jobs:
         run: pnpm turbo run lint typecheck build
       - name: Unit tests with per-package coverage gates
         run: pnpm turbo run test -- --coverage
+      # PLAN §10.4: the web's GraphQL types must match the committed apps/api/src/schema.gql
+      # (itself checked by the API's schema drift test) and the operations in the code.
+      - name: Codegen drift (regenerate and compare)
+        run: |
+          pnpm turbo run codegen --force
+          changes=$(git status --porcelain -- apps/web/src/graphql/generated)
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            echo "::error::apps/web/src/graphql/generated is out of date. Run 'pnpm turbo codegen' and commit it."
+            exit 1
+          fi
 
   integration:
     name: Integration tests (Testcontainers)

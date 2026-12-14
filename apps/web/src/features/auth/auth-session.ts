@@ -44,6 +44,14 @@ export interface AuthSessionManager {
   readonly register: (input: RegisterInput) => Promise<void>;
   /** Revokes the session on the API first; throws (and stays signed in) if that fails. */
   readonly logout: () => Promise<void>;
+  /** The access token for GraphQL's auth link (`shared/graphql`); `null` when signed out. */
+  readonly getAccessToken: () => string | null;
+  /**
+   * A new access token after the API refused the current one. The same single-flight,
+   * Web-Locked coordinator as the REST retry, so GraphQL and REST never refresh twice.
+   * Rejects (and signs out on 401/403) like any refresh.
+   */
+  readonly refreshAccessToken: () => Promise<string>;
   /** A REST call with the access token; on 401 it refreshes once and retries. */
   readonly authorizedRequest: <T extends z.ZodType>(
     path: string,
@@ -149,6 +157,8 @@ export function createAuthSession(options: AuthSessionOptions): AuthSessionManag
       epoch += 1;
       setState(LOGGED_OUT);
     },
+    getAccessToken: () => (state.status === 'authenticated' ? state.session.accessToken : null),
+    refreshAccessToken: async () => (await coordinator.refresh()).accessToken,
     authorizedRequest: withRetry,
   };
 }

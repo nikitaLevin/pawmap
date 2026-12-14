@@ -1,23 +1,10 @@
 import { type z } from 'zod';
 
 import { ApiRequestError } from '@/shared/api/api-error';
+import { lengthMessage } from '@/shared/forms/length-message';
 
 const FALLBACK_MESSAGE = 'Something went wrong. Please try again.';
 const RATE_LIMITED_MESSAGE = 'Too many attempts. Wait a few minutes and try again.';
-
-type Issue = Parameters<z.core.$ZodErrorMap>[0];
-
-function lengthMessage(issue: Issue, emptyMessage: string): string | undefined {
-  if (issue.code === 'too_small') {
-    return Number(issue.minimum) <= 1
-      ? emptyMessage
-      : `Use at least ${String(issue.minimum)} characters.`;
-  }
-  if (issue.code === 'too_big') {
-    return `Use at most ${String(issue.maximum)} characters.`;
-  }
-  return undefined;
-}
 
 /**
  * Friendly messages for the shared auth schemas: the rules stay in `@pawmap/shared-types`,

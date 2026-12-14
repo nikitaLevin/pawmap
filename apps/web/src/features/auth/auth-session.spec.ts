@@ -276,3 +276,90 @@ describe('createAuthSession', () => {
     });
   });
 });
+
+/** What Apollo Client's auth link uses (shared/graphql/auth-link.ts). */
+describe('createAuthSession token access for GraphQL', () => {
+  it('has no access token before the owner is signed in', () => {
+    const auth = createAuthSession({ api: fakeApi(), locks: undefined });
+
+    expect(auth.getAccessToken()).toBeNull();
+  });
+
+  it('returns the current access token once signed in', async () => {
+    const auth = createAuthSession({ api: fakeApi(), locks: undefined });
+
+    await auth.login(credentials);
+
+    expect(auth.getAccessToken()).toBe('logged-in');
+  });
+
+  it('refreshes through the session and returns the new token', async () => {
+    const auth = createAuthSession({ api: fakeApi(), locks: undefined });
+    await auth.login(credentials);
+
+    const token = await auth.refreshAccessToken();
+
+    expect(token).toBe('refreshed');
+    expect(auth.getAccessToken()).toBe('refreshed');
+  });
+
+  it('shares one refresh with a REST retry in flight (single-flight, one coordinator)', async () => {
+    let finishRefresh: (value: AuthSession) => void = () => undefined;
+    const refresh = vi.fn(
+      () =>
+        new Promise<AuthSession>((resolve) => {
+          finishRefresh = resolve;
+        }),
+    );
+    const request = vi
+      .fn<(path: string, options: { accessToken?: string }) => Promise<{ ok: boolean }>>()
+      .mockRejectedValueOnce(unauthenticated())
+      .mockResolvedValue({ ok: true });
+    const auth = createAuthSession({
+      api: fakeApi({ refresh }),
+      locks: undefined,
+      request: asRequest(request),
+    });
+    await auth.login(credentials);
+
+    const rest = auth.authorizedRequest('/api/v1/me', { schema: z.object({ ok: z.boolean() }) });
+    const graphqlA = auth.refreshAccessToken();
+    const graphqlB = auth.refreshAccessToken();
+    await vi.waitFor(() => {
+      expect(refresh).toHaveBeenCalled();
+    });
+    finishRefresh(session('shared'));
+
+    await expect(Promise.all([graphqlA, graphqlB, rest])).resolves.toEqual([
+      'shared',
+      'shared',
+      { ok: true },
+    ]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the refresh under the cross-tab Web Lock', async () => {
+    const lockNames: string[] = [];
+    const locks = {
+      request: <T>(name: string, callback: () => Promise<T>): Promise<T> => {
+        lockNames.push(name);
+        return callback();
+      },
+    };
+    const auth = createAuthSession({ api: fakeApi(), locks });
+    await auth.login(credentials);
+
+    await auth.refreshAccessToken();
+
+    expect(lockNames).toEqual(['pawmap-refresh']);
+  });
+
+  it('signs out and rejects when the API refuses the refresh', async () => {
+    const api = fakeApi({ refresh: vi.fn(() => Promise.reject(unauthenticated())) });
+    const auth = createAuthSession({ api, locks: undefined });
+    await auth.login(credentials);
+
+    await expect(auth.refreshAccessToken()).rejects.toThrow(ApiRequestError);
+    expect(auth.getState()).toEqual({ status: 'anonymous' });
+  });
+});
