@@ -14,7 +14,8 @@
     "test": "turbo run test",
     "test:int": "turbo run test:int",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "audit:prod": "node scripts/audit-prod.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

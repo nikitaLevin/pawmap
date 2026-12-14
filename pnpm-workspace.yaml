@@ -14,16 +14,6 @@ allowBuilds:
   esbuild: false
   # swagger-ui-dist: install-time telemetry only.
   '@scarf/scarf': false
-auditConfig:
-  ignoreGhsas:
-    # @graphql-tools/utils <12.0.2: prototype pollution in mergeIncrementalResult (high).
-    # @apollo/server 5.5.4 (the last 5.x, which @nestjs/apollo 14 requires) caps it at
-    # <12.0.2 together with merge and schema, so an override would run an untested mix. Not
-    # reachable here: that function merges @defer results on clients, and Apollo uses
-    # graphql-tools only for makeExecutableSchema, which Nest bypasses by passing a built
-    # schema. Remove when @nestjs/apollo supports Apollo Server 6 (PLAN §9.1 F12).
-    # Every entry needs a dated twin in .github/audit-exceptions.json; CI fails once it expires.
-    - GHSA-c4qx-w738-7hr3
 overrides:
   # One copy, so packages that peer on it are not duplicated: two serwist copies in the
   # service worker bundle break its `instanceof Strategy` check and with it the offline page.
