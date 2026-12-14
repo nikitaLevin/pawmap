@@ -1,13 +1,14 @@
 import { Logger, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { minutes, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { minutes, ThrottlerModule } from '@nestjs/throttler';
 import { type Redis } from 'ioredis';
 
 import { REDIS_CLIENT } from '../../infra/redis/redis-client.js';
 import { RedisThrottlerStorage } from '../../infra/redis/redis-throttler.storage.js';
 import { type Env } from '../../config/env.js';
 import { ENV } from '../../config/env.module.js';
-import { createIpTracker, emailTracker, hasEmailInBody } from './trackers.js';
+import { GqlThrottlerGuard } from './gql-throttler.guard.js';
+import { createIpTracker, emailTracker, skipEmailThrottler } from './trackers.js';
 
 /**
  * Throttler names; routes tighten them with `@Throttle({ [IP_THROTTLER]: … })`. The IP one is
@@ -23,7 +24,8 @@ const EMAIL_WINDOW_MIN = 15;
 const logger = new Logger('ClientIp');
 
 /**
- * Rate limiting on every REST route (PLAN §5.2), counted in Redis. Two throttlers:
+ * Rate limiting on every REST route and GraphQL root field (PLAN §5.2), counted in Redis.
+ * Two throttlers:
  * - `default`: per client address, everywhere.
  * - `email`: per account named in the body (login, register; forgot-password in step 9),
  *   so spreading guesses over many addresses does not help.
@@ -51,12 +53,12 @@ const logger = new Logger('ClientIp');
             ttl: minutes(EMAIL_WINDOW_MIN),
             limit: DEFAULT_EMAIL_LIMIT_PER_15_MIN,
             getTracker: emailTracker,
-            skipIf: (context) => !hasEmailInBody(context.switchToHttp().getRequest()),
+            skipIf: skipEmailThrottler,
           },
         ],
       }),
     }),
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [{ provide: APP_GUARD, useClass: GqlThrottlerGuard }],
 })
 export class ThrottlingModule {}

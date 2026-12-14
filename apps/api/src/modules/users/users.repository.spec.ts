@@ -23,6 +23,8 @@ describe('TypeOrmUsersRepository.create', () => {
       Promise.resolve({
         ...NEW_USER,
         id: '0192f5a0-0000-7000-8000-000000000001',
+        bio: null,
+        interests: [],
         emailVerifiedAt: null,
         role: 'user',
         isDemo: false,
@@ -81,9 +83,34 @@ describe('TypeOrmUsersRepository.updateProfile', () => {
 
     const user = await repo.updateProfile(STORED.id, { bio: 'Hi', interests: ['hiking'] });
 
-    expect(users.update).toHaveBeenCalledWith({ id: STORED.id }, { bio: 'Hi', interests: ['hiking'] });
+    expect(users.update).toHaveBeenCalledWith(
+      { id: STORED.id },
+      { bio: 'Hi', interests: ['hiking'] },
+    );
     expect(user).toMatchObject({ bio: 'Hi', interests: ['hiking'] });
     expect(user).not.toHaveProperty('passwordHash');
+  });
+
+  it('never writes a column outside the profile, even if the patch carries one at runtime', async () => {
+    const { users, repo } = usersRepository(1, STORED);
+    const smuggled = {
+      displayName: 'Sam',
+      role: 'admin',
+      email: 'x@y.z',
+      emailVerifiedAt: new Date(),
+    };
+
+    await repo.updateProfile(STORED.id, smuggled);
+
+    expect(users.update).toHaveBeenCalledWith({ id: STORED.id }, { displayName: 'Sam' });
+  });
+
+  it('drops a stored interest that is no longer on the shared list', async () => {
+    const { repo } = usersRepository(1, { ...STORED, interests: ['hiking', 'retired_value'] });
+
+    const user = await repo.updateProfile(STORED.id, { bio: 'Hi' });
+
+    expect(user?.interests).toEqual(['hiking']);
   });
 
   it('returns null when no account has that id', async () => {

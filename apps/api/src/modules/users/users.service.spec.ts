@@ -40,11 +40,13 @@ describe('UsersService.getMe', () => {
 
 describe('UsersService.updateMe', () => {
   it('applies the validated patch to the caller’s own account only', async () => {
-    const users = repository();
+    const updateProfile = vi.fn(() => Promise.resolve({ ...USER, bio: 'Hi' }));
 
-    const updated = await new UsersService(users).updateMe(USER.id, { bio: 'Hi' });
+    const updated = await new UsersService(repository({ updateProfile })).updateMe(USER.id, {
+      bio: 'Hi',
+    });
 
-    expect(users.updateProfile).toHaveBeenCalledWith(USER.id, { bio: 'Hi' });
+    expect(updateProfile).toHaveBeenCalledWith(USER.id, { bio: 'Hi' });
     expect(updated.bio).toBe('Hi');
   });
 

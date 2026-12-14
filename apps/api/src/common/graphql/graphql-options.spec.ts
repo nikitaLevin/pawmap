@@ -11,13 +11,10 @@ function options(production: boolean) {
 }
 
 /** The plugin's identifying name, from Apollo's internal `__internal_plugin_id__`. */
-async function pluginIds(production: boolean): Promise<readonly string[]> {
+function pluginIds(production: boolean): readonly string[] {
   const plugins = options(production).config.plugins ?? [];
-  return Promise.all(
-    plugins.map((plugin) => {
-      const id = (plugin as { __internal_plugin_id__?: string }).__internal_plugin_id__;
-      return id ?? 'custom';
-    }),
+  return plugins.map(
+    (plugin) => (plugin as { __internal_plugin_id__?: string }).__internal_plugin_id__ ?? 'custom',
   );
 }
 
@@ -33,31 +30,32 @@ describe('createGraphqlOptions', () => {
       allowBatchedHttpRequests: false,
       includeStacktraceInErrorResponses: false,
       playground: false,
-      subscriptions: undefined,
     });
+    // Realtime goes over Socket.IO (PLAN §3.5): no GraphQL subscriptions.
+    expect(config).not.toHaveProperty('subscriptions');
     expect(config.validationRules).toHaveLength(1);
   });
 
-  it('turns introspection, the Sandbox and schema hints off in production', async () => {
+  it('turns introspection, the Sandbox and schema hints off in production', () => {
     const { config } = options(true);
 
     expect(config.introspection).toBe(false);
     expect(config.hideSchemaDetailsFromClientErrors).toBe(true);
-    expect(await pluginIds(true)).toContain('LandingPageDisabled');
+    expect(pluginIds(true)).toContain('LandingPageDisabled');
   });
 
-  it('serves introspection and the local Sandbox outside production', async () => {
+  it('serves introspection and the local Sandbox outside production', () => {
     const { config } = options(false);
 
     expect(config.introspection).toBe(true);
     expect(config.hideSchemaDetailsFromClientErrors).toBe(false);
     // The local Sandbox plugin carries no id; it is the one that is neither disabled nor ours.
-    expect(await pluginIds(false)).not.toContain('LandingPageDisabled');
+    expect(pluginIds(false)).not.toContain('LandingPageDisabled');
     expect(options(false).config.plugins).toHaveLength(2);
   });
 
-  it('always installs the complexity plugin next to the landing page one', async () => {
-    expect(await pluginIds(true)).toEqual(['LandingPageDisabled', 'custom']);
+  it('always installs the complexity plugin next to the landing page one', () => {
+    expect(pluginIds(true)).toEqual(['LandingPageDisabled', 'custom']);
     expect(options(true).config.plugins).toHaveLength(2);
   });
 

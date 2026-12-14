@@ -2,11 +2,7 @@ import { ThrottlerException } from '@nestjs/throttler';
 import { GraphQLError, type GraphQLFormattedError } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
-import {
-  ConflictError,
-  EmailNotVerifiedError,
-  ValidationError,
-} from '../errors/domain-error.js';
+import { ConflictError, EmailNotVerifiedError, ValidationError } from '../errors/domain-error.js';
 import { toGraphQLFormattedError } from './gql-error.mapper.js';
 
 const LOCATION = { line: 1, column: 3 };
@@ -29,7 +25,10 @@ function resolverError(original: Error): {
 }
 
 /** What Apollo hands `formatError` for a parse, validation or variable error. */
-function requestError(code: string, message: string): {
+function requestError(
+  code: string,
+  message: string,
+): {
   formatted: GraphQLFormattedError;
   error: GraphQLError;
 } {
@@ -86,7 +85,10 @@ describe('toGraphQLFormattedError', () => {
     'OPERATION_RESOLUTION_FAILURE',
     'PERSISTED_QUERY_NOT_SUPPORTED',
   ])('reports the request error %s as BAD_USER_INPUT and keeps its message', (code) => {
-    const { formatted, error } = requestError(code, 'Field "role" is not defined by type "UpdateMeInput".');
+    const { formatted, error } = requestError(
+      code,
+      'Field "role" is not defined by type "UpdateMeInput".',
+    );
 
     expect(toGraphQLFormattedError(formatted, error)).toEqual({
       message: 'Field "role" is not defined by type "UpdateMeInput".',
@@ -96,7 +98,10 @@ describe('toGraphQLFormattedError', () => {
   });
 
   it('hides a request error with an unknown code behind INTERNAL_SERVER_ERROR', () => {
-    const { formatted, error } = requestError('INTERNAL_SERVER_ERROR', 'Context creation failed: db');
+    const { formatted, error } = requestError(
+      'INTERNAL_SERVER_ERROR',
+      'Context creation failed: db',
+    );
 
     expect(toGraphQLFormattedError(formatted, error)).toEqual({
       message: 'Internal server error',

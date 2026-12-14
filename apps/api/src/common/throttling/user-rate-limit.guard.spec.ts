@@ -8,26 +8,24 @@ import { RateLimitPerUser, UserRateLimitGuard } from './user-rate-limit.guard.js
 
 const RULE = { name: 'update-me', limit: 2, ttl: 60_000 };
 
-class FakeResolver {
-  @RateLimitPerUser(RULE)
-  updateMe(): void {
-    // Only its metadata matters.
-  }
+/** Handlers as Nest sees them: the functions method decorators store their metadata on. */
+function limitedHandler(): void {
+  // Only its metadata matters.
+}
+function unlimitedHandler(): void {
+  // No rule: the guard lets it through.
+}
+RateLimitPerUser(RULE)(limitedHandler, 'updateMe', { value: limitedHandler });
 
-  undecorated(): void {
-    // No rule: the guard lets it through.
-  }
+function storage(blocked: boolean) {
+  const increment = vi.fn(() =>
+    Promise.resolve({ totalHits: 1, timeToExpire: 60, isBlocked: blocked, timeToBlockExpire: 0 }),
+  );
+  const store: ThrottlerStorage = { increment };
+  return { store, increment };
 }
 
-function storage(blocked: boolean): ThrottlerStorage {
-  return {
-    increment: vi.fn(() =>
-      Promise.resolve({ totalHits: 1, timeToExpire: 60, isBlocked: blocked, timeToBlockExpire: 0 }),
-    ),
-  };
-}
-
-function contextFor(user: unknown, handler = FakeResolver.prototype.updateMe) {
+function contextFor(user: unknown, handler = limitedHandler) {
   return graphqlExecutionContext({ req: { user }, res: {}, handler });
 }
 
@@ -35,12 +33,12 @@ const USER = { userId: '0192f5a0-0000-7000-8000-000000000001', emailVerified: fa
 
 describe('UserRateLimitGuard', () => {
   it('counts the call against the authenticated user under the rule’s name and window', async () => {
-    const store = storage(false);
+    const { store, increment } = storage(false);
     const guard = new UserRateLimitGuard(store, new Reflector());
 
     await expect(guard.canActivate(contextFor(USER))).resolves.toBe(true);
 
-    expect(store.increment).toHaveBeenCalledWith(
+    expect(increment).toHaveBeenCalledWith(
       `user-rate-limit:update-me:${USER.userId}`,
       RULE.ttl,
       RULE.limit,
@@ -50,24 +48,22 @@ describe('UserRateLimitGuard', () => {
   });
 
   it('refuses with RATE_LIMITED once the user is over the limit', async () => {
-    const guard = new UserRateLimitGuard(storage(true), new Reflector());
+    const guard = new UserRateLimitGuard(storage(true).store, new Reflector());
 
     await expect(guard.canActivate(contextFor(USER))).rejects.toThrow(RateLimitedError);
   });
 
   it('fails closed when no authenticated user is on the request', async () => {
-    const guard = new UserRateLimitGuard(storage(false), new Reflector());
+    const guard = new UserRateLimitGuard(storage(false).store, new Reflector());
 
     await expect(guard.canActivate(contextFor(undefined))).rejects.toThrow(UnauthenticatedError);
   });
 
   it('lets a handler without a rule through without counting', async () => {
-    const store = storage(false);
+    const { store, increment } = storage(false);
     const guard = new UserRateLimitGuard(store, new Reflector());
 
-    await expect(
-      guard.canActivate(contextFor(USER, FakeResolver.prototype.undecorated)),
-    ).resolves.toBe(true);
-    expect(store.increment).not.toHaveBeenCalled();
+    await expect(guard.canActivate(contextFor(USER, unlimitedHandler))).resolves.toBe(true);
+    expect(increment).not.toHaveBeenCalled();
   });
 });

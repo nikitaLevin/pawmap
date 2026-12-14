@@ -11,7 +11,7 @@ const schema = buildSchema(`
   type Query { me: Me!, ping(times: Int!): String }
 `);
 // Code-first sets this through `@Query(() => MeModel, { complexity })`.
-const meField = schema.getQueryType()?.getFields()['me'];
+const meField = schema.getQueryType()?.getFields().me;
 if (meField !== undefined) {
   meField.extensions = { complexity: ROOT_COST };
 }

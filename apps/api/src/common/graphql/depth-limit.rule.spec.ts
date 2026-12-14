@@ -48,7 +48,8 @@ describe('queryDepth', () => {
   });
 
   it('ignores introspection fields, so the Sandbox can load the schema outside production', () => {
-    const query = '{ __schema { types { fields { type { ofType { ofType { ofType { name } } } } } } } }';
+    const query =
+      '{ __schema { types { fields { type { ofType { ofType { ofType { name } } } } } } } }';
 
     expect(queryDepth(parse(query))).toBe(0);
   });

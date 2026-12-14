@@ -5,7 +5,10 @@ import { type User } from './user.js';
 import { MeResolver } from './me.resolver.js';
 import { type UsersService } from './users.service.js';
 
-const PRINCIPAL: AuthPrincipal = { userId: '0192f5a0-0000-7000-8000-000000000001', emailVerified: false };
+const PRINCIPAL: AuthPrincipal = {
+  userId: '0192f5a0-0000-7000-8000-000000000001',
+  emailVerified: false,
+};
 
 const USER: User = {
   id: PRINCIPAL.userId,
@@ -18,20 +21,19 @@ const USER: User = {
   isDemo: true,
 };
 
-function service(): UsersService {
-  return {
-    getMe: vi.fn(() => Promise.resolve(USER)),
-    updateMe: vi.fn(() => Promise.resolve({ ...USER, displayName: 'Sam' })),
-  } as unknown as UsersService;
+function service(user: User = USER) {
+  const getMe = vi.fn(() => Promise.resolve(user));
+  const updateMe = vi.fn(() => Promise.resolve({ ...user, displayName: 'Sam' }));
+  return { getMe, updateMe, users: { getMe, updateMe } as unknown as UsersService };
 }
 
 describe('MeResolver', () => {
   it('loads the authenticated user and maps it to the Me model', async () => {
-    const users = service();
+    const { users, getMe } = service();
 
     const me = await new MeResolver(users).me(PRINCIPAL);
 
-    expect(users.getMe).toHaveBeenCalledWith(PRINCIPAL.userId);
+    expect(getMe).toHaveBeenCalledWith(PRINCIPAL.userId);
     expect(me).toEqual({
       id: USER.id,
       email: USER.email,
@@ -44,7 +46,7 @@ describe('MeResolver', () => {
   });
 
   it('exposes no persistence-only or internal fields (no entity leakage)', async () => {
-    const me = await new MeResolver(service()).me(PRINCIPAL);
+    const me = await new MeResolver(service().users).me(PRINCIPAL);
 
     expect(Object.keys(me).sort()).toEqual(
       ['bio', 'displayName', 'email', 'emailVerified', 'id', 'interests', 'role'].sort(),
@@ -52,8 +54,7 @@ describe('MeResolver', () => {
   });
 
   it('reports emailVerified from the account, not from the token claim', async () => {
-    const users = service();
-    vi.mocked(users.getMe).mockResolvedValue({ ...USER, emailVerifiedAt: null });
+    const { users } = service({ ...USER, emailVerifiedAt: null });
 
     const me = await new MeResolver(users).me({ ...PRINCIPAL, emailVerified: true });
 
@@ -61,11 +62,11 @@ describe('MeResolver', () => {
   });
 
   it('updates the authenticated user with the validated input and returns the new Me', async () => {
-    const users = service();
+    const { users, updateMe } = service();
 
     const me = await new MeResolver(users).updateMe(PRINCIPAL, { displayName: 'Sam' });
 
-    expect(users.updateMe).toHaveBeenCalledWith(PRINCIPAL.userId, { displayName: 'Sam' });
+    expect(updateMe).toHaveBeenCalledWith(PRINCIPAL.userId, { displayName: 'Sam' });
     expect(me.displayName).toBe('Sam');
   });
 });

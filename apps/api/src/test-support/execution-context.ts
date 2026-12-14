@@ -8,13 +8,19 @@ export interface FakeHttp {
   readonly handler?: (...args: never[]) => unknown;
 }
 
-class FakeClass {}
+class FakeClass {
+  readonly kind = 'fake';
+}
 function fakeHandler(): void {
   // A stand-in resolver or route handler; its name feeds throttler keys.
 }
 
 /** A REST execution context, as Nest builds it for a controller method. */
-export function httpExecutionContext({ req, res, handler = fakeHandler }: FakeHttp): ExecutionContext {
+export function httpExecutionContext({
+  req,
+  res,
+  handler = fakeHandler,
+}: FakeHttp): ExecutionContext {
   const args = [req, res, undefined];
   return {
     getType: () => 'http',
@@ -34,7 +40,11 @@ export function httpExecutionContext({ req, res, handler = fakeHandler }: FakeHt
  * A GraphQL execution context: args are `[root, args, context, info]`, and `switchToHttp()`
  * returns the root and args, not the request, which is why code must not use it here.
  */
-export function graphqlExecutionContext({ req, res, handler = fakeHandler }: FakeHttp): ExecutionContext {
+export function graphqlExecutionContext({
+  req,
+  res,
+  handler = fakeHandler,
+}: FakeHttp): ExecutionContext {
   const args = [undefined, {}, { req, res }, {}];
   return {
     getType: () => 'graphql',

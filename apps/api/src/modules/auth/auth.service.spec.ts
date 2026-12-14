@@ -28,6 +28,8 @@ function user(overrides: Partial<User> = {}): User {
     id: USER_ID,
     email: REGISTER.email,
     displayName: REGISTER.displayName,
+    bio: null,
+    interests: [],
     emailVerifiedAt: null,
     role: 'user',
     isDemo: false,
@@ -55,6 +57,10 @@ class FakeUsersRepository implements UsersRepository {
 
   findCredentialsByEmail(email: string): Promise<UserCredentials | null> {
     return Promise.resolve(this.users.find((entry) => entry.user.email === email) ?? null);
+  }
+
+  updateProfile(): Promise<User | null> {
+    return Promise.reject(new Error('Not used by AuthService'));
   }
 }
 

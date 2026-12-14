@@ -1,14 +1,14 @@
-import { type ExecutionContext } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 
-import { graphqlExecutionContext } from '../../test-support/execution-context.js';
+import {
+  graphqlExecutionContext,
+  httpExecutionContext,
+} from '../../test-support/execution-context.js';
 import { UnauthenticatedError } from '../errors/domain-error.js';
 import { currentUserFromContext } from './current-user.decorator.js';
 
-function httpContext(user: unknown): ExecutionContext {
-  return {
-    switchToHttp: () => ({ getRequest: () => ({ user }) }),
-  } as unknown as ExecutionContext;
+function httpContext(user: unknown) {
+  return httpExecutionContext({ req: { user }, res: {} });
 }
 
 describe('currentUserFromContext', () => {
@@ -25,14 +25,14 @@ describe('currentUserFromContext', () => {
   it('reads the principal GqlAuthGuard put on the request in the GraphQL context', () => {
     const principal = { userId: 'u1', emailVerified: true };
 
-    expect(currentUserFromContext(graphqlExecutionContext({ req: { user: principal }, res: {} }))).toBe(
-      principal,
-    );
+    expect(
+      currentUserFromContext(graphqlExecutionContext({ req: { user: principal }, res: {} })),
+    ).toBe(principal);
   });
 
   it('throws in the GraphQL context when the resolver has no auth guard', () => {
-    expect(() =>
-      currentUserFromContext(graphqlExecutionContext({ req: {}, res: {} })),
-    ).toThrow(UnauthenticatedError);
+    expect(() => currentUserFromContext(graphqlExecutionContext({ req: {}, res: {} }))).toThrow(
+      UnauthenticatedError,
+    );
   });
 });
