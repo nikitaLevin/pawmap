@@ -8,11 +8,11 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { type z } from 'zod';
 
+import { FormAlert, FormField } from '@/shared/forms/form-field';
 import { Button } from '@/shared/ui/button';
 
 import { useAuth } from './auth-provider';
 import { authFormErrorMap, submitErrorMessage } from './form-errors';
-import { FormAlert, FormField } from './form-field';
 import { safeNextPath } from './safe-next';
 
 type LoginFields = z.input<typeof loginInputSchema>;

@@ -42,7 +42,7 @@ function MapView({ demo }: { readonly demo: MapLocation | null }) {
   };
 
   return (
-    <main className="relative h-dvh overflow-hidden bg-muted">
+    <main className="relative h-full overflow-hidden bg-muted">
       {location.status === 'locating' ? (
         <Locating onSkip={skipLocating} />
       ) : (

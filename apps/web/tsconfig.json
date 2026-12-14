@@ -21,6 +21,7 @@
     "scripts",
     ".next/types/**/*.ts",
     "*.config.ts",
+    "codegen.ts",
     "vitest.setup.ts"
   ],
   "exclude": ["node_modules"]

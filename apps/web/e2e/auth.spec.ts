@@ -35,7 +35,8 @@ test('wrong credentials show the API’s message', async ({ page }) => {
   await page.getByLabel('Password').fill('not the password');
   await page.getByRole('button', { name: 'Log in' }).click();
 
-  await expect(page.getByRole('alert')).toBeVisible();
+  // Scoped to the form: Next's route announcer is also a role="alert" element on every page.
+  await expect(page.locator('form').getByRole('alert')).toHaveText('Invalid email or password');
   await expect(page).toHaveURL('/login');
 });
 

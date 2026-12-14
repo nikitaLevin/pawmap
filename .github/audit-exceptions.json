@@ -1,0 +1,9 @@
+[
+  {
+    "ghsa": "GHSA-c4qx-w738-7hr3",
+    "package": "@graphql-tools/utils",
+    "expires": "2027-03-01",
+    "reason": "High: prototype pollution in mergeIncrementalResult (<12.0.2). @apollo/server 5.5.4, the last 5.x and the one @nestjs/apollo 14 requires, caps it below the fix. The function merges @defer results on clients; Apollo uses graphql-tools only for makeExecutableSchema, which Nest bypasses. Accepted 2026-12-14.",
+    "followUp": "PLAN §9.1 F12: move to Apollo Server 6 when @nestjs/apollo supports it"
+  }
+]

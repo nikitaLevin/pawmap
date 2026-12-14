@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react';
 
+import { AppShell } from '@/features/app-shell/app-shell';
 import { AuthGate } from '@/features/auth/auth-gate';
 
 /**
@@ -7,5 +8,9 @@ import { AuthGate } from '@/features/auth/auth-gate';
  * memory only, so the server has no session to render with (PLAN §7).
  */
 export default function AppLayout({ children }: { readonly children: ReactNode }) {
-  return <AuthGate>{children}</AuthGate>;
+  return (
+    <AuthGate>
+      <AppShell>{children}</AppShell>
+    </AuthGate>
+  );
 }

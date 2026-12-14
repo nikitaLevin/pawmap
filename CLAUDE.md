@@ -71,7 +71,7 @@ Next.js 16 differs from older versions; before changing `apps/web`, follow @apps
 
 Requires Node ≥ 22.12 and pnpm via corepack (`corepack enable pnpm`; the version is pinned in `package.json`).
 
-**Works now (steps 1–6a, step 7 API):**
+**Works now (steps 1–7):**
 
 ```bash
 pnpm install
@@ -92,6 +92,7 @@ pnpm --filter web test:e2e              # Playwright against the running compose
 pnpm format:check                      # Prettier (Markdown and the generated schema.gql are excluded on purpose)
 pnpm --filter api schema:generate      # rewrite apps/api/src/schema.gql from the resolvers (Testcontainers; needs Docker)
                                        # GraphQL Sandbox (outside production): http://localhost:3001/graphql
+pnpm turbo codegen                     # regenerate apps/web/src/graphql/generated from apps/api/src/schema.gql (commit it; CI checks drift)
 pnpm --filter @pawmap/web screenshots:map  # docs/screenshots/ from production (existing account in apps/web/.env.screenshots, gitignored)
 
 pnpm --filter api db:generate -- add-users  # migration from entity changes (kebab-case name), then
@@ -123,7 +124,6 @@ pnpm enforces a minimum release age for dependencies and runs install scripts on
 ```bash
 pnpm --filter api seed:admin           # idempotent admin seed (ADMIN_EMAIL / ADMIN_PASSWORD)
 pnpm --filter api seed:demo            # pre-verified demo accounts
-pnpm turbo codegen                     # regenerate web GraphQL types from apps/api/src/schema.gql
 ```
 
 The api's `.env.example` includes a **public, local-only** RS256 key (`JWT_PRIVATE_KEY`, also used by the compose `full` profile); production sets its own with `fly secrets set`. Each app gets its own `.env.example` when it first reads env: the api and the web app now; the worker in step 9 (until then it reads only `HEALTH_PORT`, which defaults to 8080). Copy it to `.env`, which the api's `main.ts` and Next load; variables already set in the shell win. The web's `API_INTERNAL_URL` is read at **build** time (rewrites), so it is a Docker build arg, and `turbo.json` passes it to `build`. Env is validated with zod at boot (`apps/api/src/config/env.ts`), and the app refuses to start if something is missing. The api also refuses to start if Postgres or Redis is unreachable; `/health/ready` reports outages after boot.
