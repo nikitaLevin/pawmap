@@ -7,6 +7,7 @@ import {
   PASSWORD_MIN_LENGTH,
 } from '../constants.js';
 import { USER_ROLES } from '../enums.js';
+import { FORBIDDEN_CHARACTERS_MESSAGE, isSingleLineText } from './text.js';
 
 /** Trimmed and lower-cased, so the same address always maps to the same account. */
 export const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(EMAIL_MAX));
@@ -14,7 +15,13 @@ export const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(EM
 /** Rules for new passwords. Never trimmed: spaces are part of the password. */
 export const passwordSchema = z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH);
 
-export const displayNameSchema = z.string().trim().min(1).max(DISPLAY_NAME_MAX);
+/** One line of visible text; see text.ts for what is refused. */
+export const displayNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(DISPLAY_NAME_MAX)
+  .refine(isSingleLineText, { message: FORBIDDEN_CHARACTERS_MESSAGE });
 
 /** `POST /api/v1/auth/register`. Unknown keys (e.g. `role`) are dropped. */
 export const registerInputSchema = z.object({

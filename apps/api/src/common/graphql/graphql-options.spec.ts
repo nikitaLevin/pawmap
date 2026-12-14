@@ -34,6 +34,8 @@ describe('createGraphqlOptions', () => {
     // Realtime goes over Socket.IO (PLAN §3.5): no GraphQL subscriptions.
     expect(config).not.toHaveProperty('subscriptions');
     expect(config.validationRules).toHaveLength(1);
+    // Caps the document before parsing, so no rule ever walks an outsized one.
+    expect(config.parseOptions).toEqual({ maxLexicalTokens: 2_000 });
   });
 
   it('turns introspection, the Sandbox and schema hints off in production', () => {

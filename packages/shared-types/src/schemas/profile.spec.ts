@@ -85,6 +85,42 @@ describe('updateMeInputSchema', () => {
   });
 });
 
+describe('text fields reject characters that break storage or spoof text', () => {
+  it.each([
+    ['a NUL byte, which Postgres refuses in text', 'Al\u0000ex'],
+    ['a control character', 'Al\u0007ex'],
+    ['a right-to-left override, which reverses how the name reads', 'Alex\u202Egnp.exe'],
+    ['a bidi isolate', '\u2066Alex'],
+  ])('rejects %s in the display name', (_case, displayName) => {
+    expect(updateMeInputSchema.safeParse({ displayName }).success).toBe(false);
+  });
+
+  it('rejects a line break in the display name', () => {
+    expect(updateMeInputSchema.safeParse({ displayName: 'Al\nex' }).success).toBe(false);
+  });
+
+  it.each([
+    ['a NUL byte', 'Hi\u0000'],
+    ['a control character', 'Hi\u001B[31m'],
+    ['a right-to-left override', 'Hi \u202E'],
+  ])('rejects %s in the bio', (_case, bio) => {
+    expect(updateMeInputSchema.safeParse({ bio }).success).toBe(false);
+  });
+
+  it('keeps line breaks and tabs in the bio, which are ordinary text', () => {
+    expect(updateMeInputSchema.parse({ bio: 'Two dogs.\n\tEarly walks.' })).toEqual({
+      bio: 'Two dogs.\n\tEarly walks.',
+    });
+  });
+
+  it('keeps emoji and non-Latin scripts', () => {
+    expect(updateMeInputSchema.parse({ displayName: 'Ёжик 🐕', bio: 'مرحبا' })).toEqual({
+      displayName: 'Ёжик 🐕',
+      bio: 'مرحبا',
+    });
+  });
+});
+
 describe('INTERESTS', () => {
   it('has more entries than a user may pick, so the limit is meaningful', () => {
     expect(INTERESTS.length).toBeGreaterThan(INTERESTS_MAX);

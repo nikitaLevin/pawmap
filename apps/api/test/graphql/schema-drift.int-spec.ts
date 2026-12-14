@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 
 import { GraphQLSchemaHost } from '@nestjs/graphql';
+import { type GraphQLObjectType } from 'graphql';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 
 import { printSchemaFile, SCHEMA_FILE_PATH } from '../support/schema-file.js';
@@ -39,5 +40,19 @@ describe('committed GraphQL schema', () => {
     const committed = await readFile(SCHEMA_FILE_PATH, 'utf8').catch(() => '');
 
     expect(committed).toBe(built);
+  });
+
+  it('gives every root field an explicit complexity, so no new operation is priced at 1', () => {
+    const { schema } = started(app, 'app').get(GraphQLSchemaHost);
+    const roots = [schema.getQueryType(), schema.getMutationType()].filter(
+      (type): type is GraphQLObjectType => type !== null && type !== undefined,
+    );
+    const unpriced = roots.flatMap((type) =>
+      Object.values(type.getFields())
+        .filter((field) => typeof field.extensions.complexity !== 'number')
+        .map((field) => `${type.name}.${field.name}`),
+    );
+
+    expect(unpriced).toEqual([]);
   });
 });

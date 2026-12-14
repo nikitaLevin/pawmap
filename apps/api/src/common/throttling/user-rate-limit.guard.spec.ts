@@ -39,7 +39,7 @@ describe('UserRateLimitGuard', () => {
     await expect(guard.canActivate(contextFor(USER))).resolves.toBe(true);
 
     expect(increment).toHaveBeenCalledWith(
-      `user-rate-limit:update-me:${USER.userId}`,
+      `user:${USER.userId}`,
       RULE.ttl,
       RULE.limit,
       RULE.ttl,

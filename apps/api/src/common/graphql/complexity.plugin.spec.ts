@@ -69,6 +69,21 @@ describe('createComplexityPlugin', () => {
     });
   });
 
+  it('refuses a fragment fan-out quickly instead of walking 2^n paths', async () => {
+    const levels = 40;
+    const fragments = Array.from({ length: levels }, (_, index) =>
+      index === levels - 1
+        ? `fragment F${String(index)} on Me { id }`
+        : `fragment F${String(index)} on Me { ...F${String(index + 1)} ...F${String(index + 1)} }`,
+    );
+    const started = performance.now();
+
+    await expect(check(500, `{ me { ...F0 } } ${fragments.join(' ')}`)).rejects.toMatchObject({
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it('reports invalid variables as BAD_USER_INPUT instead of an internal error', async () => {
     const query = 'query P($n: Int!) { ping(times: $n) }';
 

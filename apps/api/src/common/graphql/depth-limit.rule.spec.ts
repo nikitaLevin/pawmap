@@ -65,6 +65,37 @@ describe('queryDepth', () => {
   });
 });
 
+describe('queryDepth on a fragment fan-out', () => {
+  /** Each fragment spreads the next one twice: 2^levels paths without memoisation. */
+  function fragmentBomb(levels: number): string {
+    const fragments = Array.from({ length: levels }, (_, index) =>
+      index === levels - 1
+        ? `fragment F${String(index)} on Node { id }`
+        : `fragment F${String(index)} on Node { ...F${String(index + 1)} ...F${String(index + 1)} }`,
+    );
+    return `{ node { ...F0 } } ${fragments.join(' ')}`;
+  }
+
+  it('measures each fragment once, so 40 levels of fan-out finish at once', () => {
+    const document = parse(fragmentBomb(40));
+    const started = performance.now();
+
+    const depth = queryDepth(document);
+
+    expect(depth).toBe(2);
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
+  it('still counts the depth a shared fragment adds at every place it is spread', () => {
+    const query = `
+      { node { ...Deep child { ...Deep } } }
+      fragment Deep on Node { child { child { id } } }
+    `;
+
+    expect(queryDepth(parse(query))).toBe(5);
+  });
+});
+
 describe('createDepthLimitRule', () => {
   it('accepts a query at exactly the limit', () => {
     expect(errorsFor(nested(7), 7)).toEqual([]);

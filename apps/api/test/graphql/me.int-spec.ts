@@ -218,6 +218,8 @@ describe('me and updateMe over GraphQL', () => {
         ['a blank display name', { displayName: '   ' }],
         ['a null display name', { displayName: null }],
         ['an empty patch', {}],
+        ['a NUL byte in the bio (Postgres would refuse it with a 500)', { bio: 'Hi\u0000' }],
+        ['a right-to-left override in the display name', { displayName: 'Alex\u202E' }],
       ])('%s', async (_case, input) => {
         const { token, userId } = await signedIn();
         const before = await stored(userId);

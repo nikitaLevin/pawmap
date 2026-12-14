@@ -14,7 +14,6 @@ import { currentUserFromContext } from '../auth/current-user.decorator.js';
 import { RateLimitedError } from '../errors/domain-error.js';
 
 const USER_RATE_LIMIT = 'pawmap:user-rate-limit';
-const KEY_PREFIX = 'user-rate-limit';
 
 export interface UserRateLimitRule {
   /** Names the bucket, so two operations do not share one. */
@@ -45,8 +44,9 @@ export class UserRateLimitGuard implements CanActivate {
       return true;
     }
     const { userId } = currentUserFromContext(context);
+    // The storage prefixes the throttler name, so the Redis key is `throttle:<rule>:user:<id>`.
     const { isBlocked } = await this.storage.increment(
-      `${KEY_PREFIX}:${rule.name}:${userId}`,
+      `user:${userId}`,
       rule.ttl,
       rule.limit,
       rule.ttl,

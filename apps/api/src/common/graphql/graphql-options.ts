@@ -12,6 +12,13 @@ import { type GraphqlContext } from './request-context.js';
 /** Outside the REST prefix; the web app's rewrite and proxy forward it (apps/web/src/config/http.ts). */
 export const GRAPHQL_PATH = '/graphql';
 
+/**
+ * Lexical tokens a document may have; graphql's parser stops past this. The largest real
+ * operation is far below it (100 aliased `me` fields are about 600), and it bounds the work any
+ * validation rule or the complexity estimate can be made to do.
+ */
+const GRAPHQL_MAX_TOKENS = 2_000;
+
 export interface GraphqlOptionsInput {
   readonly production: boolean;
   /** Receives the stack of an unexpected error; clients only see a generic message. */
@@ -29,7 +36,7 @@ function errorDetail(error: unknown): unknown {
  *   committed `src/schema.gql` and the drift test compares the two;
  * - CSRF prevention and no HTTP batching (one operation per request, so a batch cannot
  *   multiply one request's budget);
- * - depth limit as a validation rule, complexity budget as a plugin;
+ * - a token cap on documents, a depth limit as a validation rule, a complexity budget as a plugin;
  * - introspection, the Sandbox and "did you mean" hints only outside production;
  * - errors leave with a shared code in `extensions.code` and no stack trace.
  */
@@ -48,6 +55,7 @@ export function createGraphqlOptions({
     introspection: !production,
     hideSchemaDetailsFromClientErrors: production,
     includeStacktraceInErrorResponses: false,
+    parseOptions: { maxLexicalTokens: GRAPHQL_MAX_TOKENS },
     validationRules: [createDepthLimitRule(GRAPHQL_MAX_DEPTH)],
     plugins: [
       production

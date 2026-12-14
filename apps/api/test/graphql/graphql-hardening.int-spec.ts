@@ -111,6 +111,32 @@ describe('GraphQL hardening over HTTP', () => {
     expect(response.errors).toBeUndefined();
   });
 
+  it('refuses a 40-level fragment fan-out at once, before any auth or resolver', async () => {
+    const levels = 40;
+    const fragments = Array.from({ length: levels }, (_, index) =>
+      index === levels - 1
+        ? `fragment F${String(index)} on TestNode { level }`
+        : `fragment F${String(index)} on TestNode { ...F${String(index + 1)} ...F${String(index + 1)} }`,
+    );
+    const started = performance.now();
+
+    const response = await graphql(http(), {
+      query: `{ testNode { ...F0 } } ${fragments.join(' ')}`,
+    });
+
+    expect(errorCodes(response)).toEqual(['BAD_USER_INPUT']);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it('refuses a document over the token cap before parsing it fully', async () => {
+    const fields = Array.from({ length: 1_000 }, (_, index) => `f${String(index)}: __typename`);
+
+    const response = await graphql(http(), { query: `{ ${fields.join(' ')} }` });
+
+    expect(errorCodes(response)).toEqual(['BAD_USER_INPUT']);
+    expect(response.errors?.[0]?.message).toMatch(/2000 tokens\. Parsing aborted/);
+  });
+
   it('reports a syntax error as BAD_USER_INPUT', async () => {
     const response = await graphql(http(), { query: '{ me { id }' });
 

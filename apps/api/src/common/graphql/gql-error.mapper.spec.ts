@@ -117,6 +117,22 @@ describe('toGraphQLFormattedError', () => {
     });
   });
 
+  it('hides a GraphQLError a resolver or library threw with its own code', () => {
+    const thrown = new GraphQLError('upstream said no', { extensions: { code: 'UPSTREAM_DOWN' } });
+    const wrapped = new GraphQLError(thrown.message, { originalError: thrown, path: ['me'] });
+
+    const result = toGraphQLFormattedError(
+      { message: thrown.message, path: ['me'], extensions: { code: 'UPSTREAM_DOWN' } },
+      wrapped,
+    );
+
+    expect(result).toEqual({
+      message: 'Internal server error',
+      path: ['me'],
+      extensions: { code: 'INTERNAL_SERVER_ERROR' },
+    });
+  });
+
   it('finds a domain error under nested GraphQLError wrappers', () => {
     const domain = new ConflictError();
     const inner = new GraphQLError(domain.message, { originalError: domain });

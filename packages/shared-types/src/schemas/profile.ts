@@ -3,12 +3,17 @@ import { z } from 'zod';
 import { BIO_MAX, INTERESTS_MAX } from '../constants.js';
 import { INTERESTS } from '../enums.js';
 import { displayNameSchema } from './auth.js';
+import { FORBIDDEN_CHARACTERS_MESSAGE, isMultiLineText } from './text.js';
 
-/** Trimmed; a blank bio is stored as `null`, so "no bio" has one representation. */
+/**
+ * Plain multi-line text (see text.ts), trimmed; a blank bio is stored as `null`, so "no bio"
+ * has one representation.
+ */
 export const bioSchema = z
   .string()
   .trim()
   .max(BIO_MAX)
+  .refine(isMultiLineText, { message: FORBIDDEN_CHARACTERS_MESSAGE })
   .nullable()
   .transform((bio) => (bio === null || bio === '' ? null : bio));
 
