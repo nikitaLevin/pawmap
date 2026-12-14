@@ -25,3 +25,7 @@ export const EMAIL_MAX = 254;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
 export const DISPLAY_NAME_MAX = 50;
+/** `users.bio` is `varchar(500)`. */
+export const BIO_MAX = 500;
+/** How many entries of {@link INTERESTS} one profile may pick. */
+export const INTERESTS_MAX = 8;

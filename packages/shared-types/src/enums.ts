@@ -4,3 +4,21 @@
 export const USER_ROLES = ['user', 'admin'] as const;
 
 export type UserRole = (typeof USER_ROLES)[number];
+
+/** Owner interests a profile picks from (PLAN §1.1); stored as text in `users.interests`. */
+export const INTERESTS = [
+  'long_walks',
+  'hiking',
+  'running',
+  'dog_parks',
+  'fetch',
+  'swimming',
+  'training',
+  'agility',
+  'puppy_playdates',
+  'dog_friendly_cafes',
+  'photography',
+  'travel',
+] as const;
+
+export type Interest = (typeof INTERESTS)[number];

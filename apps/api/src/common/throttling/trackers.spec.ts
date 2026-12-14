@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { clientIp, emailTracker, hasEmailInBody } from './trackers.js';
+import {
+  graphqlExecutionContext,
+  httpExecutionContext,
+} from '../../test-support/execution-context.js';
+import { clientIp, emailTracker, hasEmailInBody, skipEmailThrottler } from './trackers.js';
 
 describe('clientIp', () => {
   const WEB_MACHINE = 'fdaa:e5:6bf0:a7b:263:c304:1ab6:2';
@@ -102,5 +106,26 @@ describe('hasEmailInBody', () => {
   it('is false without a body or with a non-string email', () => {
     expect(hasEmailInBody({})).toBe(false);
     expect(hasEmailInBody({ body: { email: 42 } })).toBe(false);
+  });
+});
+
+describe('skipEmailThrottler', () => {
+  it('applies the per-email throttler to a REST body that names an account', () => {
+    const context = httpExecutionContext({ req: { body: { email: 'a@x.io' } }, res: {} });
+
+    expect(skipEmailThrottler(context)).toBe(false);
+  });
+
+  it('skips it for a REST body without an email', () => {
+    expect(skipEmailThrottler(httpExecutionContext({ req: { body: {} }, res: {} }))).toBe(true);
+  });
+
+  it('skips it for GraphQL, whose body is an operation, even if it carries an email key', () => {
+    const context = graphqlExecutionContext({
+      req: { body: { query: '{ me { id } }', email: 'victim@x.io' } },
+      res: {},
+    });
+
+    expect(skipEmailThrottler(context)).toBe(true);
   });
 });

@@ -1,5 +1,8 @@
 import { isIP } from 'node:net';
 
+import { type ExecutionContext } from '@nestjs/common';
+import { type GqlContextType } from '@nestjs/graphql';
+
 import { emailSchema } from '@pawmap/shared-types';
 
 import { isFlyPrivateAddress, isInternalAddress } from '../http/fly-network.js';
@@ -96,6 +99,18 @@ function bodyEmail(req: RequestLike): unknown {
 /** Whether the per-email throttler applies: the body names an account. */
 export function hasEmailInBody(req: RequestLike): boolean {
   return typeof bodyEmail(req) === 'string';
+}
+
+/**
+ * Whether the per-email throttler stays out. It applies only to REST bodies that name an
+ * account; a GraphQL body is an operation, and an `email` key there must not let anyone spend
+ * another account's budget.
+ */
+export function skipEmailThrottler(context: ExecutionContext): boolean {
+  if (context.getType<GqlContextType>() === 'graphql') {
+    return true;
+  }
+  return !hasEmailInBody(context.switchToHttp().getRequest<RequestLike>());
 }
 
 /** The canonical address, so `Alex@x` and ` alex@x ` share one bucket. */

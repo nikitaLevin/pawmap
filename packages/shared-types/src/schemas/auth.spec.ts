@@ -113,3 +113,11 @@ describe('authSessionSchema', () => {
     expect(authSessionSchema.parse(session)).toEqual(session);
   });
 });
+
+describe('registerInputSchema display name characters', () => {
+  it('refuses a display name with a right-to-left override at registration too', () => {
+    const result = registerInputSchema.safeParse({ ...VALID_REGISTER, displayName: 'Alex‮' });
+
+    expect(result.success).toBe(false);
+  });
+});

@@ -5,5 +5,8 @@ coverage/
 .turbo/
 next-env.d.ts
 
+# Generated GraphQL schema: must stay byte-identical to what the drift test prints
+apps/api/src/schema.gql
+
 # Hand-formatted docs (tables are aligned for reading; ADRs are immutable records)
 *.md

@@ -1,0 +1,54 @@
+# Generated from the code-first resolvers. Do not edit by hand:
+# run `pnpm --filter @pawmap/api schema:generate` (needs Docker) and commit the result.
+
+"""An owner interest from the shared list (INTERESTS in shared-types)."""
+enum Interest {
+  agility
+  dog_friendly_cafes
+  dog_parks
+  fetch
+  hiking
+  long_walks
+  photography
+  puppy_playdates
+  running
+  swimming
+  training
+  travel
+}
+
+"""The signed-in owner’s own profile."""
+type Me {
+  bio: String
+  displayName: String!
+  email: String!
+
+  """From the account, so it is current even if the token is not."""
+  emailVerified: Boolean!
+  id: ID!
+  interests: [Interest!]!
+  role: UserRole!
+}
+
+type Mutation {
+  """Changes the display name, bio or interests of the signed-in owner."""
+  updateMe(input: UpdateMeInput!): Me!
+}
+
+type Query {
+  """The signed-in owner."""
+  me: Me!
+}
+
+"""A partial update of the own profile."""
+input UpdateMeInput {
+  """Plain text; null or blank clears it."""
+  bio: String
+  displayName: String
+  interests: [Interest!]
+}
+
+enum UserRole {
+  admin
+  user
+}

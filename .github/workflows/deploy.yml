@@ -30,11 +30,17 @@ env:
 jobs:
   api:
     name: Deploy api
-    # Only a green CI run of a push to main (never a PR run, never a failure), or a manual run
-    # started on main (never another branch).
+    # Only a green CI run of a push to main of this repository (never a PR run, a fork's branch
+    # that happens to be called main, or a failure), or a manual run started on main. The
+    # trigger's `branches` filter matches the branch name alone, so the repository is checked
+    # here too. notifications and web need this job, so the gate covers all three.
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -53,6 +59,14 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_DEPLOY_TOKEN_API }}
       - name: Smoke test (readiness checks Postgres and Redis)
         run: $SMOKE_CURL "$API_URL/api/v1/health/ready"
+      # PLAN §10.6: /graphql answers. A JSON POST passes Apollo's CSRF prevention, and
+      # `{ __typename }` needs no token and touches no resolver.
+      - name: Smoke test (GraphQL answers { __typename })
+        run: |
+          body=$($SMOKE_CURL -X POST "$API_URL/graphql" \
+            -H 'Content-Type: application/json' --data '{"query":"{ __typename }"}')
+          echo "$body"
+          test "$(jq -r '.data.__typename' <<<"$body")" = Query
 
   notifications:
     name: Deploy notifications
