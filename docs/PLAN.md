@@ -884,6 +884,7 @@ The admin route-table test works the same way for `@Roles('admin')` on `/admin/*
 ### 10.6 CD (`deploy.yml`, push to `main` after CI passes)
 
 - Concurrency is set to one deploy at a time.
+- It deploys only a successful CI run of a **push** to `main` of **this repository** (`workflow_run.head_branch == 'main'` and `head_repository.full_name == github.repository`), or a manual run on `main`; the trigger's `branches` filter alone matches a branch name from any repository.
 - Order: **api** (the `release_command` runs migrations, so a failure aborts the deploy) → **notifications** → **web**.
 - Each deploy is followed by its smoke test:
   - api: `/api/v1/health/ready` on its public URL.
