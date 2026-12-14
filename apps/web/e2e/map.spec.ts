@@ -65,6 +65,26 @@ test.describe('map preview, tiles blocked', () => {
     await expect(page.getByText('Preview · demo data')).toBeVisible();
   });
 
+  test('the map fills the screen above the bottom navigation', async ({ page }) => {
+    await openDemoMap(page);
+    const nav = page.getByRole('navigation', { name: 'Main' });
+
+    await expect(nav).toBeVisible();
+    const viewport = page.viewportSize();
+    const canvas = await page.locator('.maplibregl-canvas').boundingBox();
+    const navBox = await nav.boundingBox();
+    expect(viewport).not.toBeNull();
+    expect(canvas).not.toBeNull();
+    expect(navBox).not.toBeNull();
+    if (viewport === null || canvas === null || navBox === null) {
+      return;
+    }
+    // Within a few pixels: the map ends where the nav starts, and the nav is at the bottom.
+    expect(Math.abs(canvas.y + canvas.height - navBox.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(navBox.y + navBox.height - viewport.height)).toBeLessThanOrEqual(2);
+    expect(canvas.height).toBeGreaterThan(viewport.height / 2);
+  });
+
   test('a marker opens the dog card with "Say hi" disabled', async ({ page }) => {
     await openDemoMap(page);
 

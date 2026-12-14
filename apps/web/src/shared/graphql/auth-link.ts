@@ -27,7 +27,8 @@ function withBearer(
  * (the token expired), it asks the session for a new one and retries the operation once. The
  * refresh itself is the session's: single-flight within the tab and under the cross-tab Web
  * Lock (F8), shared with REST retries. If the refresh fails, the original error goes back to
- * the caller and the session decides whether that means signed out (401/403) or offline.
+ * the caller and the session decides whether that means signed out (401/403) or offline. A
+ * refusal that arrives after another operation already refreshed reuses the new token.
  */
 export function createAuthLink(tokens: GraphqlTokenSource): ApolloLink {
   return new ApolloLink((operation, forward) => {
@@ -37,11 +38,19 @@ export function createAuthLink(tokens: GraphqlTokenSource): ApolloLink {
       }));
       return forward(operation);
     };
-    const retryOnce = (refused: ApolloLink.Result): Observable<ApolloLink.Result> =>
-      from(tokens.refreshAccessToken().catch(() => null)).pipe(
+    const sentToken = tokens.getAccessToken();
+    const retryOnce = (refused: ApolloLink.Result): Observable<ApolloLink.Result> => {
+      // Another operation already refreshed while this one was in flight: use that token
+      // instead of rotating the refresh cookie a second time.
+      const current = tokens.getAccessToken();
+      if (current !== null && current !== sentToken) {
+        return send(current);
+      }
+      return from(tokens.refreshAccessToken().catch(() => null)).pipe(
         mergeMap((token) => (token === null ? of(refused) : send(token))),
       );
-    return send(tokens.getAccessToken()).pipe(
+    };
+    return send(sentToken).pipe(
       mergeMap((result) => (isUnauthenticated(result) ? retryOnce(result) : of(result))),
     );
   });

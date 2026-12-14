@@ -1,4 +1,5 @@
 import { type Interest } from '@pawmap/shared-types';
+import { useEffect, useRef } from 'react';
 
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
@@ -18,13 +19,21 @@ export interface Profile {
 interface ProfileViewProps {
   readonly profile: Profile;
   readonly onEdit: () => void;
+  /** After the editor closes, so focus does not fall back to the page. */
+  readonly focusEditButton?: boolean;
 }
 
 /**
  * The owner's profile as others will see it later (step 11). Every user-written value is
  * rendered as React text, never as HTML: a bio with markup shows the markup.
  */
-export function ProfileView({ profile, onEdit }: ProfileViewProps) {
+export function ProfileView({ profile, onEdit, focusEditButton = false }: ProfileViewProps) {
+  const editButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusEditButton) {
+      editButton.current?.focus();
+    }
+  }, [focusEditButton]);
   return (
     <Card>
       <CardContent className="grid gap-5 pt-6">
@@ -62,7 +71,7 @@ export function ProfileView({ profile, onEdit }: ProfileViewProps) {
             </ul>
           )}
         </section>
-        <Button variant="outline" onClick={onEdit}>
+        <Button ref={editButton} variant="outline" onClick={onEdit}>
           Edit profile
         </Button>
       </CardContent>

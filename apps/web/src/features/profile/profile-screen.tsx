@@ -33,6 +33,8 @@ export function ProfileScreen() {
 function ProfileSection() {
   const { data, error, refetch } = useQuery(MY_PROFILE_QUERY);
   const [editing, setEditing] = useState(false);
+  // Set once the editor has been closed, so the view hands focus back to its Edit button.
+  const [editorClosed, setEditorClosed] = useState(false);
 
   if (data !== undefined) {
     return editing ? (
@@ -40,11 +42,13 @@ function ProfileSection() {
         profile={data.me}
         onDone={() => {
           setEditing(false);
+          setEditorClosed(true);
         }}
       />
     ) : (
       <ProfileView
         profile={data.me}
+        focusEditButton={editorClosed}
         onEdit={() => {
           setEditing(true);
         }}

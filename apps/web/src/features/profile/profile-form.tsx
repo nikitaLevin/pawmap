@@ -3,7 +3,7 @@
 import { useMutation } from '@apollo/client/react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { BIO_MAX, type UpdateMeInput, updateMeInputSchema } from '@pawmap/shared-types';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { type z } from 'zod';
 
@@ -49,6 +49,7 @@ export function ProfileForm({ profile, onDone }: ProfileFormProps) {
     register,
     control,
     handleSubmit,
+    setFocus,
     formState: { errors, isSubmitting },
   } = useForm<ProfileFields, unknown, UpdateMeInput>({
     resolver: zodResolver(updateMeInputSchema, { error: profileFormErrorMap }),
@@ -58,6 +59,10 @@ export function ProfileForm({ profile, onDone }: ProfileFormProps) {
       interests: [...profile.interests],
     },
   });
+  // Opening the editor moves keyboard and screen-reader focus to its first field.
+  useEffect(() => {
+    setFocus('displayName');
+  }, [setFocus]);
   const bioLength = (useWatch({ control, name: 'bio' }) ?? '').length;
 
   const onSubmit = handleSubmit(async (values) => {

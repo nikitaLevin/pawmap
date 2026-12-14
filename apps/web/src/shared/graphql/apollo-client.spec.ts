@@ -137,6 +137,50 @@ describe('createApolloClient', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('does not refresh again for a stale response that arrives after the token changed', async () => {
+    const seen: (string | null)[] = [];
+    let staleAnswers = 0;
+    server.use(
+      api.query('Me', async ({ request }) => {
+        const header = request.headers.get('authorization');
+        seen.push(header);
+        if (header === 'Bearer fresh') {
+          return respond({ data: ME_DATA });
+        }
+        staleAnswers += 1;
+        // The second stale request is answered only after the first one's refresh finished.
+        if (staleAnswers === 2) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        return unauthenticated();
+      }),
+    );
+    const refresh = vi.fn(() => Promise.resolve(freshSession()));
+    const { client } = await signedInTab(refresh);
+    // Two real requests: Apollo would otherwise share one for identical queries in flight.
+    const separateQuery = () =>
+      client.query({
+        query: ME,
+        fetchPolicy: 'network-only',
+        context: { queryDeduplication: false },
+      });
+
+    const results = await Promise.all([separateQuery(), separateQuery()]);
+
+    expect(results.map((result) => result.data)).toEqual([ME_DATA, ME_DATA]);
+    expect(seen.filter((header) => header === 'Bearer stale')).toHaveLength(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the session when the refresh fails on the network, and returns the original error', async () => {
+    server.use(api.query('Me', () => unauthenticated()));
+    const refresh = vi.fn(() => Promise.reject(new ApiRequestError(0, 'NETWORK_ERROR', 'offline')));
+    const { query, session } = await signedInTab(refresh);
+
+    await expect(query()).rejects.toThrow('Authentication required');
+    expect(session.getState().status).toBe('authenticated');
+  });
+
   it('gives up after one retry when the new token is refused too', async () => {
     server.use(api.query('Me', () => unauthenticated()));
     const refresh = vi.fn(() => Promise.resolve(freshSession()));

@@ -267,4 +267,27 @@ describe('ProfileScreen editing', () => {
     });
     expect(inputs).toEqual([]);
   });
+
+  it('moves focus into the form on Edit and back to the Edit button on Cancel', async () => {
+    serveProfile();
+    const main = await renderScreen();
+    const edit = await main.findByRole('button', { name: 'Edit profile' });
+    expect(edit).not.toHaveFocus();
+
+    await userEvent.click(edit);
+    expect(main.getByLabelText('Name')).toHaveFocus();
+
+    await userEvent.click(main.getByRole('button', { name: 'Cancel' }));
+    expect(await main.findByRole('button', { name: 'Edit profile' })).toHaveFocus();
+  });
+
+  it('returns focus to the Edit button after saving', async () => {
+    serveProfile();
+    acceptUpdates([]);
+    const main = await openEditor();
+
+    await userEvent.click(main.getByRole('button', { name: 'Save' }));
+
+    expect(await main.findByRole('button', { name: 'Edit profile' })).toHaveFocus();
+  });
 });
