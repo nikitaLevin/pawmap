@@ -16,6 +16,8 @@ export interface TestAppOptions {
   readonly redisUrl: string;
   /** Test-only controllers mounted next to the app's, e.g. a route behind `JwtAuthGuard`. */
   readonly controllers?: readonly Type[];
+  /** Test-only providers, e.g. a resolver that adds types the real schema does not have. */
+  readonly providers?: readonly Type[];
   /** Simulates running on Fly, which sets `FLY_APP_NAME` on every machine. */
   readonly flyAppName?: string;
 }
@@ -40,6 +42,7 @@ export async function createTestApp(options: TestAppOptions): Promise<HttpApp> {
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule],
     controllers: [...(options.controllers ?? [])],
+    providers: [...(options.providers ?? [])],
   })
     .overrideProvider(ENV)
     .useValue(testEnv(options))

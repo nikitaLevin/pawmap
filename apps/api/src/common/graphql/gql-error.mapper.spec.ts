@@ -97,6 +97,36 @@ describe('toGraphQLFormattedError', () => {
     });
   });
 
+  it('treats Apollo’s wrapped validation error (originalError is graphql-js’s own) as a request error', () => {
+    const message = 'Cannot query field "passwordHash" on type "Me".';
+    const fromGraphqlJs = new GraphQLError(message);
+    const wrappedByApollo = new GraphQLError(message, {
+      originalError: fromGraphqlJs,
+      extensions: { code: 'GRAPHQL_VALIDATION_FAILED' },
+    });
+
+    const result = toGraphQLFormattedError(
+      { message, locations: [LOCATION], extensions: { code: 'GRAPHQL_VALIDATION_FAILED' } },
+      wrappedByApollo,
+    );
+
+    expect(result).toEqual({
+      message,
+      locations: [LOCATION],
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  });
+
+  it('finds a domain error under nested GraphQLError wrappers', () => {
+    const domain = new ConflictError();
+    const inner = new GraphQLError(domain.message, { originalError: domain });
+    const outer = new GraphQLError(domain.message, { originalError: inner });
+
+    const result = toGraphQLFormattedError({ message: domain.message }, outer);
+
+    expect(result.extensions).toEqual({ code: 'CONFLICT' });
+  });
+
   it('hides a request error with an unknown code behind INTERNAL_SERVER_ERROR', () => {
     const { formatted, error } = requestError(
       'INTERNAL_SERVER_ERROR',

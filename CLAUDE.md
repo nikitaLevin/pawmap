@@ -71,7 +71,7 @@ Next.js 16 differs from older versions; before changing `apps/web`, follow @apps
 
 Requires Node ≥ 22.12 and pnpm via corepack (`corepack enable pnpm`; the version is pinned in `package.json`).
 
-**Works now (steps 1–6a):**
+**Works now (steps 1–6a, step 7 API):**
 
 ```bash
 pnpm install
@@ -89,7 +89,9 @@ pnpm turbo lint typecheck test build   # the full local gate; a second run is a 
 pnpm --filter api test --coverage      # per-package coverage gates: 80% api/notifications/shared-types, 70% web
 pnpm turbo test:int                    # integration tests (Testcontainers; needs Docker, not the compose stack)
 pnpm --filter web test:e2e              # Playwright against the running compose `full` profile (install once: pnpm --filter web exec playwright install chromium)
-pnpm format:check                      # Prettier (Markdown is excluded on purpose)
+pnpm format:check                      # Prettier (Markdown and the generated schema.gql are excluded on purpose)
+pnpm --filter api schema:generate      # rewrite apps/api/src/schema.gql from the resolvers (Testcontainers; needs Docker)
+                                       # GraphQL Sandbox (outside production): http://localhost:3001/graphql
 pnpm --filter @pawmap/web screenshots:map  # docs/screenshots/ from production (existing account in apps/web/.env.screenshots, gitignored)
 
 pnpm --filter api db:generate -- add-users  # migration from entity changes (kebab-case name), then
@@ -119,7 +121,6 @@ pnpm enforces a minimum release age for dependencies and runs install scripts on
 **Planned** (arrive with later steps of PLAN §9; move them up when they really work):
 
 ```bash
-# GraphQL sandbox: http://localhost:3001/graphql (step 7)
 pnpm --filter api seed:admin           # idempotent admin seed (ADMIN_EMAIL / ADMIN_PASSWORD)
 pnpm --filter api seed:demo            # pre-verified demo accounts
 pnpm turbo codegen                     # regenerate web GraphQL types from apps/api/src/schema.gql

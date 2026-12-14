@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.int.config.ts",
+    "schema:generate": "UPDATE_GRAPHQL_SCHEMA=1 vitest run --config vitest.int.config.ts test/graphql/schema-drift.int-spec.ts",
     "db:migrate": "nest build && typeorm migration:run -d dist/infra/db/data-source.js",
     "db:revert": "nest build && typeorm migration:revert -d dist/infra/db/data-source.js",
     "db:check": "nest build && typeorm migration:generate --check -d dist/infra/db/data-source.js src/infra/db/migrations/drift",

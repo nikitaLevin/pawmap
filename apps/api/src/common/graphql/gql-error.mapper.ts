@@ -34,20 +34,34 @@ function fromRequestError(formatted: GraphQLFormattedError): CodeAndMessage {
 }
 
 /**
+ * What actually went wrong: `originalError` followed through every GraphQLError wrapper.
+ * Apollo wraps a parse or validation error in its own GraphQLError around graphql-js's, so the
+ * root of a request error is a GraphQLError, while a resolver's root is what it threw.
+ */
+function rootCause(error: unknown): unknown {
+  let current = error;
+  while (current instanceof GraphQLError && current.originalError !== undefined) {
+    current = current.originalError;
+  }
+  return current;
+}
+
+/**
  * Apollo's `formatError`: every error leaves with one of the shared `ApiErrorCode`s in
  * `extensions.code` and nothing else there (no stack trace, no exception details).
- * - A resolver or guard threw (the GraphQLError wraps an `originalError`): the same mapping as
+ * - A resolver or guard threw (the root cause is not a GraphQLError): the same mapping as
  *   REST (`toHttpError`), so a `DomainError` keeps its code and message, a client-side Nest
  *   exception (the throttler's 429) gets its code, and anything else is a generic 500.
- * - The request itself was invalid (no `originalError`): `BAD_USER_INPUT`.
+ * - The request itself was invalid (the root cause is a GraphQLError with one of Apollo's
+ *   request codes): `BAD_USER_INPUT`. Any other code is hidden as INTERNAL_SERVER_ERROR.
  */
 export function toGraphQLFormattedError(
   formatted: GraphQLFormattedError,
   error: unknown,
 ): GraphQLFormattedError {
-  const original = error instanceof GraphQLError ? error.originalError : error;
+  const cause = rootCause(error);
   const { code, message }: CodeAndMessage =
-    original === undefined ? fromRequestError(formatted) : toHttpError(original).body.error;
+    cause instanceof GraphQLError ? fromRequestError(formatted) : toHttpError(cause).body.error;
   return {
     message,
     ...(formatted.locations === undefined ? {} : { locations: formatted.locations }),
