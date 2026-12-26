@@ -46,7 +46,7 @@ describe('AuthGate', () => {
 
     render(<AuthGate>secret page</AuthGate>, { wrapper });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/can.t reach pawmap/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/can.t reach Caniva/i);
     expect(router.replace).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('secret page')).toBeInTheDocument();

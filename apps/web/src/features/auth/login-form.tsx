@@ -85,7 +85,7 @@ export function LoginForm({ next }: LoginFormProps) {
         {isSubmitting || done ? 'Logging in…' : 'Log in'}
       </Button>
       <p className="text-center text-sm text-muted-foreground">
-        New to pawmap?{' '}
+        New to Caniva?{' '}
         <Link
           href="/register"
           className="font-semibold text-primary underline-offset-4 hover:underline"

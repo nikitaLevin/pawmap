@@ -9,7 +9,7 @@ export const API_DOCS_PATH = 'api/docs';
 /** Mounts Swagger for the REST API (PLAN §5.2). Never called in production. */
 export function setupApiDocs(app: INestApplication): void {
   const config = new DocumentBuilder()
-    .setTitle('pawmap REST API')
+    .setTitle('Caniva REST API')
     .setDescription(
       'Auth, uploads, health, GDPR export and admin. Everything else is GraphQL at /graphql.',
     )

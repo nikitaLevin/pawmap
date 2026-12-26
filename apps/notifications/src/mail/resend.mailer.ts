@@ -7,7 +7,7 @@ const FIRST_SERVER_ERROR = 500;
 
 export interface ResendConfig {
   readonly apiKey: string;
-  /** e.g. `pawmap <no-reply@your-domain>`, on a domain verified in Resend (SPF, DKIM). */
+  /** e.g. `Caniva <no-reply@your-domain>`, on a domain verified in Resend (SPF, DKIM). */
   readonly from: string;
 }
 

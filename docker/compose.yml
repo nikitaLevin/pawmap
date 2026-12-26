@@ -128,7 +128,7 @@ services:
       # Every email lands in Mailpit (http://localhost:8025); E2E reads links from its API.
       MAIL_TRANSPORT: smtp
       SMTP_URL: smtp://mailpit:1025
-      MAIL_FROM: pawmap <no-reply@pawmap.local>
+      MAIL_FROM: Caniva <no-reply@caniva.local>
     ports:
       - '127.0.0.1:8080:8080'
     healthcheck:

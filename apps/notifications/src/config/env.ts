@@ -18,7 +18,7 @@ const workerEnvObjectSchema = z.object({
     .regex(/^[\w-]{1,64}$/)
     .default('bull'),
   MAIL_TRANSPORT: z.enum(MAIL_TRANSPORTS),
-  /** Sender, e.g. `pawmap <no-reply@your-domain>`. */
+  /** Sender, e.g. `Caniva <no-reply@your-domain>`. */
   MAIL_FROM: z.string().trim().min(3).optional(),
   SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
   RESEND_API_KEY: z.string().min(1).optional(),

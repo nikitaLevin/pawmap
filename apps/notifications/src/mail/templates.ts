@@ -51,10 +51,10 @@ function render(subject: string, { before, link, after }: Layout): RenderedEmail
 export function renderEmail(job: EmailJob): RenderedEmail {
   switch (job.name) {
     case 'email.verify':
-      return render('Confirm your email for pawmap', {
+      return render('Confirm your email for Caniva', {
         before: [
           `Hi ${job.data.displayName},`,
-          'Confirm your email address to start meeting other dog owners on pawmap:',
+          'Confirm your email address to start meeting other dog owners on Caniva:',
         ],
         link: { url: job.data.url, label: 'Confirm my email' },
         after: [
@@ -62,9 +62,9 @@ export function renderEmail(job: EmailJob): RenderedEmail {
         ],
       });
     case 'email.password-reset':
-      return render('Reset your pawmap password', {
+      return render('Reset your Caniva password', {
         before: [
-          'Someone asked to reset the password of your pawmap account. Choose a new one here:',
+          'Someone asked to reset the password of your Caniva account. Choose a new one here:',
         ],
         link: { url: job.data.url, label: 'Choose a new password' },
         after: [
@@ -72,9 +72,9 @@ export function renderEmail(job: EmailJob): RenderedEmail {
         ],
       });
     case 'email.password-changed':
-      return render('Your pawmap password was changed', {
+      return render('Your Caniva password was changed', {
         before: [
-          'The password of your pawmap account was just changed, and every device was signed out.',
+          'The password of your Caniva account was just changed, and every device was signed out.',
           'If this was not you, use "Forgot password?" on the sign-in page now to take the account back.',
         ],
         after: [],

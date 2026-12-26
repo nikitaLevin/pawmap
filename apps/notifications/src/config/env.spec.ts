@@ -6,7 +6,7 @@ const REQUIRED = {
   REDIS_URL: 'redis://localhost:6379',
   MAIL_TRANSPORT: 'smtp',
   SMTP_URL: 'smtp://localhost:1025',
-  MAIL_FROM: 'pawmap <no-reply@pawmap.local>',
+  MAIL_FROM: 'Caniva <no-reply@caniva.local>',
 };
 
 describe('parseWorkerEnv', () => {

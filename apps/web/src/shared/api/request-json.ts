@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { ApiRequestError } from './api-error';
 
-const NETWORK_MESSAGE = 'Could not reach pawmap. Check your connection and try again.';
+const NETWORK_MESSAGE = 'Could not reach Caniva. Check your connection and try again.';
 const SERVER_MESSAGE = 'Something went wrong on our side. Please try again.';
 /** The envelope first, then `data` with the caller's schema (keeps the result type exact). */
 const SUCCESS_ENVELOPE = apiSuccessSchema(z.unknown());

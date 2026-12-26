@@ -24,7 +24,7 @@ describe('renderEmail', () => {
   it('greets the owner and carries the verification link in both bodies', () => {
     const email = renderEmail(VERIFY);
 
-    expect(email.subject).toBe('Confirm your email for pawmap');
+    expect(email.subject).toBe('Confirm your email for Caniva');
     expect(email.text).toContain('Hi Alex,');
     expect(email.text).toContain(VERIFY_URL);
     expect(email.html).toContain(`href="${VERIFY_URL}"`);
@@ -34,7 +34,7 @@ describe('renderEmail', () => {
   it('says how long a reset link works and what to do if the owner did not ask', () => {
     const email = renderEmail(RESET);
 
-    expect(email.subject).toBe('Reset your pawmap password');
+    expect(email.subject).toBe('Reset your Caniva password');
     expect(email.text).toContain(RESET_URL);
     expect(email.text).toContain('30 minutes');
     expect(email.text).toContain('ignore this email');
@@ -43,7 +43,7 @@ describe('renderEmail', () => {
   it('carries no link in the password-changed notice', () => {
     const email = renderEmail(CHANGED);
 
-    expect(email.subject).toBe('Your pawmap password was changed');
+    expect(email.subject).toBe('Your Caniva password was changed');
     expect(email.text).not.toMatch(/https?:\/\//);
     expect(email.text).toContain('Forgot password');
   });
@@ -72,6 +72,6 @@ describe('renderEmail', () => {
   it('keeps user text out of the subject line', () => {
     const job: EmailJob = { ...VERIFY, data: { ...VERIFY.data, displayName: 'Evil\r\nBcc: x' } };
 
-    expect(renderEmail(job).subject).toBe('Confirm your email for pawmap');
+    expect(renderEmail(job).subject).toBe('Confirm your email for Caniva');
   });
 });

@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Create an account' };
 
 export default function RegisterPage() {
   return (
-    <AuthCard title="Join pawmap" description="Meet other dog owners on your walks.">
+    <AuthCard title="Join Caniva" description="Meet other dog owners on your walks.">
       <RegisterForm />
     </AuthCard>
   );

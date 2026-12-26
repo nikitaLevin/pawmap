@@ -7,7 +7,7 @@ describe('HomePage', () => {
   it('shows the product name as the main heading', () => {
     render(<HomePage />);
 
-    expect(screen.getByRole('heading', { level: 1, name: 'pawmap' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Caniva' })).toBeInTheDocument();
   });
 
   it('explains what walk mode is for', () => {

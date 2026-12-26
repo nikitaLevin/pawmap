@@ -8,7 +8,7 @@ export default function HomePage() {
   return (
     <main className="mx-auto grid min-h-dvh max-w-md content-center gap-6 p-6">
       <PawPrint aria-hidden className="size-12 text-primary" />
-      <h1 className="text-4xl font-bold">pawmap</h1>
+      <h1 className="text-4xl font-bold">Caniva</h1>
       <p className="text-lg text-muted-foreground">
         Turn on walk mode to find other dog owners nearby, so the dogs can play together.
       </p>

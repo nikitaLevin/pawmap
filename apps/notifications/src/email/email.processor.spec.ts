@@ -91,7 +91,7 @@ describe('EmailProcessor', () => {
       expect(mailer.sent).toHaveLength(1);
       expect(mailer.sent[0]).toMatchObject({
         to: 'alex@example.com',
-        subject: 'Confirm your email for pawmap',
+        subject: 'Confirm your email for Caniva',
         idempotencyKey: JOB_ID,
       });
     });

@@ -51,7 +51,7 @@ export async function startWorker(options: WorkerHarnessOptions): Promise<Worker
     QUEUE_PREFIX: prefix,
     MAIL_TRANSPORT: 'smtp',
     SMTP_URL: options.smtpUrl,
-    MAIL_FROM: 'pawmap <no-reply@pawmap.test>',
+    MAIL_FROM: 'Caniva <no-reply@caniva.test>',
     HEALTH_PORT: '0',
     LOG_LEVEL: 'silent',
   });

@@ -57,7 +57,7 @@ function MapView({ demo }: { readonly demo: MapLocation | null }) {
 }
 
 const PROBLEM_MESSAGES: Readonly<Record<LocationProblem, string>> = {
-  denied: 'Location is off for pawmap, so the map shows Munich.',
+  denied: 'Location is off for Caniva, so the map shows Munich.',
   unavailable: 'Your location is off or not found right now, so the map shows Munich.',
   unsupported: 'This browser has location off or cannot share it, so the map shows Munich.',
   skipped: 'Without your location, the map shows Munich.',
