@@ -9,6 +9,8 @@ import { AccessTokenService } from './access-token.js';
 import { LOGIN_ATTEMPT_LIMITER, type LoginAttemptLimiter } from './login-attempt-limiter.js';
 import { PASSWORD_HASHER, type PasswordHasher } from './password-hasher.js';
 import { type IssuedRefreshToken, RefreshTokenService } from './refresh-token.service.js';
+import { EMAIL_SENDER, type EmailSender } from './email/email-sender.js';
+import { EmailVerificationService } from './email/email-verification.service.js';
 
 /** What the controller needs: the response body, and the refresh token for the cookie. */
 export interface AuthResult {
@@ -28,18 +30,28 @@ export class AuthService {
     private readonly refreshTokens: RefreshTokenService,
     @Inject(TRANSACTION_RUNNER) private readonly transactions: TransactionRunner,
     @Inject(LOGIN_ATTEMPT_LIMITER) private readonly loginAttempts: LoginAttemptLimiter,
+    private readonly verification: EmailVerificationService,
+    @Inject(EMAIL_SENDER) private readonly emails: EmailSender,
   ) {}
 
-  /** Creates the account and its first session atomically: no user without a session. */
+  /**
+   * Creates the account, its first session and its verification token atomically. The email is
+   * queued after the commit; if that fails the account still exists and the user can resend.
+   */
   async register(input: RegisterInput): Promise<AuthResult> {
     const passwordHash = await this.hasher.hash(input.password);
-    const { user, refreshToken } = await this.transactions.run(async (manager) => {
+    const { user, refreshToken, verifyEmail } = await this.transactions.run(async (manager) => {
       const created = await this.users.create(
         { email: input.email, displayName: input.displayName, passwordHash },
         manager,
       );
-      return { user: created, refreshToken: await this.refreshTokens.issue(created.id, manager) };
+      return {
+        user: created,
+        refreshToken: await this.refreshTokens.issue(created.id, manager),
+        verifyEmail: await this.verification.prepare(created, manager),
+      };
     });
+    await this.emails.enqueue(verifyEmail);
     return { session: await this.sessionFor(user), refreshToken };
   }
 
@@ -53,8 +65,23 @@ export class AuthService {
       throw new UnauthenticatedError(INVALID_CREDENTIALS);
     }
     await this.loginAttempts.recordSuccess(input.email, clientIp);
-    const refreshToken = await this.refreshTokens.issue(credentials.user.id);
+    const refreshToken = await this.startSession(credentials.user.id, credentials.passwordHash);
     return { session: await this.sessionFor(credentials.user), refreshToken };
+  }
+
+  /**
+   * Starts a refresh family under the per-user sessions lock, after checking that the password
+   * verified above is still the account's. A password reset takes the same lock, so a login
+   * racing it either finishes first (and its family is revoked by the reset) or fails here.
+   */
+  private startSession(userId: string, verifiedHash: string): Promise<IssuedRefreshToken> {
+    return this.transactions.run(async (manager) => {
+      await this.refreshTokens.lockUserSessions(userId, manager);
+      if ((await this.users.findPasswordHash(userId, manager)) !== verifiedHash) {
+        throw new UnauthenticatedError(INVALID_CREDENTIALS);
+      }
+      return this.refreshTokens.issue(userId, manager);
+    });
   }
 
   /** Rotates the refresh token; the new access token carries the current `ev` from the DB. */

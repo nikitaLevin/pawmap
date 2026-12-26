@@ -86,8 +86,8 @@ jobs:
       - name: Deploy
         run: flyctl deploy . --config fly/notifications.toml --remote-only --ha=false --yes
       # The worker has no public address, so the smoke test reads Fly's health check results.
-      # An auto-stopped machine runs no checks and a deploy may leave it stopped, so start it first;
-      # the proxy stops it again once it is idle.
+      # It is always on since step 9; starting it first stays as a guard should a deploy leave a
+      # machine stopped (a stopped machine runs no checks).
       - name: Smoke test (Fly health checks pass)
         run: |
           for id in $(flyctl machine list --app pawmap-notifications --json | jq -r '.[].id'); do

@@ -14,6 +14,9 @@ import { AuthService } from './auth.service.js';
 import { type LoginAttemptLimiter } from './login-attempt-limiter.js';
 import { type PasswordHasher } from './password-hasher.js';
 import { type IssuedRefreshToken, type RefreshTokenService } from './refresh-token.service.js';
+import { type PendingEmail } from '../../infra/queue/notifications.queue.js';
+import { type EmailSender } from './email/email-sender.js';
+import { type EmailVerificationService } from './email/email-verification.service.js';
 
 const MANAGER = { tag: 'transaction' } as unknown as EntityManager;
 const USER_ID = '0192f5a0-0000-7000-8000-000000000001';
@@ -62,7 +65,32 @@ class FakeUsersRepository implements UsersRepository {
   updateProfile(): Promise<User | null> {
     return Promise.reject(new Error('Not used by AuthService'));
   }
+
+  findPasswordHash(id: string): Promise<string | null> {
+    return Promise.resolve(this.users.find((entry) => entry.user.id === id)?.passwordHash ?? null);
+  }
+
+  markEmailVerified(): Promise<void> {
+    return Promise.reject(new Error('Not used by AuthService'));
+  }
+
+  updatePasswordHash(): Promise<void> {
+    return Promise.reject(new Error('Not used by AuthService'));
+  }
 }
+
+const VERIFY_EMAIL: PendingEmail = {
+  sourceId: '00000000-0000-7000-8000-000000000e01',
+  job: {
+    name: 'email.verify',
+    data: {
+      emailTokenId: '00000000-0000-7000-8000-000000000e01',
+      to: REGISTER.email,
+      displayName: REGISTER.displayName,
+      url: 'https://pawmap.example/verify-email#token=x',
+    },
+  },
+};
 
 const verifyPassword = vi.fn((hash: string | null, password: string) =>
   Promise.resolve(hash === `hashed:${password}`),
@@ -88,6 +116,7 @@ describe('AuthService', () => {
     issue: ReturnType<typeof vi.fn>;
     rotate: ReturnType<typeof vi.fn>;
     revokeFamilyOf: ReturnType<typeof vi.fn>;
+    lockUserSessions: ReturnType<typeof vi.fn>;
   };
   let limiter: {
     assertAllowed: ReturnType<typeof vi.fn>;
@@ -95,6 +124,9 @@ describe('AuthService', () => {
     recordSuccess: ReturnType<typeof vi.fn>;
   };
   let service: AuthService;
+  let verification: { prepare: ReturnType<typeof vi.fn> };
+  let sender: { enqueue: ReturnType<typeof vi.fn> };
+  let committed: boolean;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -103,8 +135,23 @@ describe('AuthService', () => {
       issue: vi.fn(() => Promise.resolve(issued('refresh-1'))),
       rotate: vi.fn(() => Promise.resolve({ userId: USER_ID, token: issued('refresh-2') })),
       revokeFamilyOf: vi.fn(() => Promise.resolve()),
+      lockUserSessions: vi.fn(() => Promise.resolve()),
     };
-    const transactions: TransactionRunner = { run: (work) => work(MANAGER) };
+    committed = false;
+    const transactions: TransactionRunner = {
+      run: async (work) => {
+        const result = await work(MANAGER);
+        committed = true;
+        return result;
+      },
+    };
+    verification = { prepare: vi.fn(() => Promise.resolve(VERIFY_EMAIL)) };
+    sender = {
+      enqueue: vi.fn(() => {
+        expect(committed).toBe(true);
+        return Promise.resolve(true);
+      }),
+    };
     limiter = {
       assertAllowed: vi.fn(() => Promise.resolve()),
       recordFailure: vi.fn(() => Promise.resolve()),
@@ -117,10 +164,35 @@ describe('AuthService', () => {
       refreshTokens as unknown as RefreshTokenService,
       transactions,
       limiter as unknown as LoginAttemptLimiter,
+      verification as unknown as EmailVerificationService,
+      sender as EmailSender,
     );
   });
 
   describe('register', () => {
+    it('issues the verification token in the registration transaction', async () => {
+      await service.register(REGISTER);
+
+      expect(verification.prepare).toHaveBeenCalledWith(
+        expect.objectContaining({ email: REGISTER.email }),
+        MANAGER,
+      );
+    });
+
+    it('enqueues the verification email only after the transaction committed', async () => {
+      await service.register(REGISTER);
+
+      expect(sender.enqueue).toHaveBeenCalledWith(VERIFY_EMAIL);
+    });
+
+    it('still registers when the email could not be queued', async () => {
+      sender.enqueue.mockResolvedValue(false);
+
+      await expect(service.register(REGISTER)).resolves.toMatchObject({
+        session: { user: { email: REGISTER.email } },
+      });
+    });
+
     it('stores the password only as a hash', async () => {
       await service.register(REGISTER);
 
@@ -210,6 +282,25 @@ describe('AuthService', () => {
 
       expect(limiter.recordSuccess).toHaveBeenCalledWith(REGISTER.email, CLIENT_IP);
       expect(limiter.recordFailure).not.toHaveBeenCalled();
+    });
+
+    it('starts the session under the per-user lock that a password reset also takes', async () => {
+      await service.login(REGISTER, CLIENT_IP);
+
+      expect(refreshTokens.lockUserSessions).toHaveBeenCalledWith(USER_ID, MANAGER);
+      expect(refreshTokens.issue).toHaveBeenLastCalledWith(USER_ID, MANAGER);
+    });
+
+    it('refuses the session when a reset changed the password after it was checked', async () => {
+      const resetMeanwhile = (): Promise<void> => {
+        users.users = users.users.map((entry) => ({ ...entry, passwordHash: 'hashed:reset' }));
+        return Promise.resolve();
+      };
+      refreshTokens.lockUserSessions = vi.fn(resetMeanwhile);
+      refreshTokens.issue.mockClear();
+
+      await expect(service.login(REGISTER, CLIENT_IP)).rejects.toThrow(UnauthenticatedError);
+      expect(refreshTokens.issue).not.toHaveBeenCalled();
     });
 
     it('refuses a blocked client with RATE_LIMITED before checking the password', async () => {

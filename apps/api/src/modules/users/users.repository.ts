@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { type Interest, INTERESTS, type UpdateMeInput } from '@pawmap/shared-types';
 import { InjectRepository } from '@nestjs/typeorm';
-import { type EntityManager, type QueryDeepPartialEntity, Repository } from 'typeorm';
+import { type EntityManager, IsNull, type QueryDeepPartialEntity, Repository } from 'typeorm';
 import { v7 as uuidv7 } from 'uuid';
 
 import { ConflictError } from '../../common/errors/domain-error.js';
@@ -15,10 +15,15 @@ export const USERS_REPOSITORY = Symbol('USERS_REPOSITORY');
 export interface UsersRepository {
   /** Throws {@link ConflictError} when the email is already registered. */
   create(user: NewUser, manager?: EntityManager): Promise<User>;
-  findById(id: string): Promise<User | null>;
+  findById(id: string, manager?: EntityManager): Promise<User | null>;
   findCredentialsByEmail(email: string): Promise<UserCredentials | null>;
   /** Writes the given profile columns only; `null` when no account has that id. */
   updateProfile(id: string, patch: UpdateMeInput): Promise<User | null>;
+  /** The stored argon2id hash, read inside `manager`'s transaction; `null` for no account. */
+  findPasswordHash(id: string, manager: EntityManager): Promise<string | null>;
+  /** Sets `email_verified_at` once; a second call keeps the first time. */
+  markEmailVerified(id: string, at: Date, manager: EntityManager): Promise<void>;
+  updatePasswordHash(id: string, passwordHash: string, manager: EntityManager): Promise<void>;
 }
 
 const KNOWN_INTERESTS: ReadonlySet<string> = new Set(INTERESTS);
@@ -69,8 +74,11 @@ export class TypeOrmUsersRepository implements UsersRepository {
     }
   }
 
-  async findById(id: string): Promise<User | null> {
-    const entity = await this.users.findOneBy({ id });
+  async findById(id: string, manager?: EntityManager): Promise<User | null> {
+    const entity =
+      manager === undefined
+        ? await this.users.findOneBy({ id })
+        : await manager.findOneBy(UserEntity, { id });
     return entity === null ? null : toUser(entity);
   }
 
@@ -82,5 +90,25 @@ export class TypeOrmUsersRepository implements UsersRepository {
   async updateProfile(id: string, patch: UpdateMeInput): Promise<User | null> {
     const result = await this.users.update({ id }, profileColumns(patch));
     return result.affected === 0 ? null : this.findById(id);
+  }
+
+  async findPasswordHash(id: string, manager: EntityManager): Promise<string | null> {
+    const entity = await manager.findOne(UserEntity, {
+      select: { passwordHash: true },
+      where: { id },
+    });
+    return entity?.passwordHash ?? null;
+  }
+
+  async markEmailVerified(id: string, at: Date, manager: EntityManager): Promise<void> {
+    await manager.update(UserEntity, { id, emailVerifiedAt: IsNull() }, { emailVerifiedAt: at });
+  }
+
+  async updatePasswordHash(
+    id: string,
+    passwordHash: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    await manager.update(UserEntity, { id }, { passwordHash });
   }
 }

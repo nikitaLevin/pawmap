@@ -1,6 +1,9 @@
 import 'reflect-metadata';
 
+import { loadEnvFile } from './config/load-env-file.js';
 import { createWorker } from './worker.js';
 
-// The /health server keeps the process alive until SIGTERM; the BullMQ consumer joins in step 9.
+loadEnvFile();
+
+// The BullMQ consumer and the /health server keep the process alive until SIGTERM.
 await createWorker();

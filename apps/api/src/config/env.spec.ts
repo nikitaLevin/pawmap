@@ -11,6 +11,7 @@ const VALID_SOURCE = {
   DATABASE_URL: 'postgres://pawmap:pawmap@localhost:5432/pawmap',
   REDIS_URL: 'redis://localhost:6379',
   JWT_PRIVATE_KEY: testJwtPrivateKey(),
+  WEB_ORIGIN: 'http://localhost:3000',
 };
 
 function ecPrivateKey(): string {
@@ -95,7 +96,11 @@ describe('parseEnv JWT_PRIVATE_KEY in production', () => {
   });
 
   it('accepts a key of its own', () => {
-    const env = parseEnv({ ...VALID_SOURCE, NODE_ENV: 'production' });
+    const env = parseEnv({
+      ...VALID_SOURCE,
+      NODE_ENV: 'production',
+      WEB_ORIGIN: 'https://pawmap.example',
+    });
 
     expect(env.NODE_ENV).toBe('production');
   });
@@ -115,6 +120,7 @@ describe('parseEnv', () => {
       NODE_ENV: 'development',
       PORT: 3001,
       LOG_LEVEL: 'info',
+      QUEUE_PREFIX: 'bull',
       ...VALID_SOURCE,
     });
   });
@@ -177,5 +183,46 @@ describe('parseEnv FLY_APP_NAME', () => {
 
   it('is absent off Fly (local development, compose, tests)', () => {
     expect(parseEnv(VALID_SOURCE).FLY_APP_NAME).toBeUndefined();
+  });
+});
+
+describe('parseEnv WEB_ORIGIN (emailed links)', () => {
+  it('is required, because links must never come from the request Host header', () => {
+    const { WEB_ORIGIN: _omitted, ...source } = VALID_SOURCE;
+
+    expect(() => parseEnv(source)).toThrow(/WEB_ORIGIN/);
+  });
+
+  it('keeps only the origin of the configured URL', () => {
+    const env = parseEnv({ ...VALID_SOURCE, WEB_ORIGIN: 'https://pawmap.example/app/?x=1' });
+
+    expect(env.WEB_ORIGIN).toBe('https://pawmap.example');
+  });
+
+  it('rejects a scheme other than http or https', () => {
+    expect(() => parseEnv({ ...VALID_SOURCE, WEB_ORIGIN: 'javascript:alert(1)' })).toThrow(
+      /WEB_ORIGIN/,
+    );
+  });
+
+  it('requires https in production', () => {
+    expect(() =>
+      parseEnv({
+        ...VALID_SOURCE,
+        NODE_ENV: 'production',
+        JWT_PRIVATE_KEY: rsaPrivateKey(2048),
+        WEB_ORIGIN: 'http://pawmap.example',
+      }),
+    ).toThrow(/WEB_ORIGIN: must be https in production/);
+  });
+});
+
+describe('parseEnv QUEUE_PREFIX', () => {
+  it("defaults to BullMQ's own prefix, which the worker uses too", () => {
+    expect(parseEnv(VALID_SOURCE).QUEUE_PREFIX).toBe('bull');
+  });
+
+  it('refuses characters that would change the Redis key layout', () => {
+    expect(() => parseEnv({ ...VALID_SOURCE, QUEUE_PREFIX: 'a:b' })).toThrow(/QUEUE_PREFIX/);
   });
 });

@@ -70,6 +70,18 @@ export class ConflictError extends DomainError {
   }
 }
 
+/**
+ * One answer for every unusable emailed link: unknown, wrong secret, wrong purpose, already used
+ * or expired. Telling them apart would help nobody but an attacker probing tokens.
+ */
+export class InvalidTokenError extends DomainError {
+  readonly code = 'INVALID_TOKEN';
+
+  constructor(message = 'This link is invalid or has expired. Request a new one.') {
+    super(message);
+  }
+}
+
 export class RateLimitedError extends DomainError {
   readonly code = 'RATE_LIMITED';
 

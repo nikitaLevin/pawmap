@@ -10,6 +10,8 @@ x-app-build: &app-build # Every Dockerfile prunes the monorepo, so the context i
 x-api-env: &api-env
   DATABASE_URL: postgres://pawmap:pawmap@postgres:5432/pawmap
   REDIS_URL: redis://redis:6379
+  # Emailed links point at the web app as the browser sees it.
+  WEB_ORIGIN: http://localhost:3000
   # The local-only signing key from apps/api/.env.example (public; never used in production).
   # DEV ONLY — public, never use in production (the API refuses it when NODE_ENV=production;
   # gitleaks allowlists it in /.gitleaksignore).
@@ -122,6 +124,11 @@ services:
     image: pawmap-notifications:local
     environment:
       NODE_ENV: production
+      REDIS_URL: redis://redis:6379
+      # Every email lands in Mailpit (http://localhost:8025); E2E reads links from its API.
+      MAIL_TRANSPORT: smtp
+      SMTP_URL: smtp://mailpit:1025
+      MAIL_FROM: pawmap <no-reply@pawmap.local>
     ports:
       - '127.0.0.1:8080:8080'
     healthcheck:
@@ -133,6 +140,7 @@ services:
         - "fetch('http://127.0.0.1:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
     depends_on:
       redis: { condition: service_healthy }
+      mailpit: { condition: service_healthy }
 
   web:
     profiles: [full]

@@ -12,6 +12,8 @@ allowBuilds:
   '@apollo/protobufjs': false
   # Serwist's service worker bundler: the binary comes from the @esbuild/<platform> package.
   esbuild: false
+  # BullMQ's msgpackr: an optional native speed-up; msgpackr falls back to pure JS.
+  msgpackr-extract: false
   # swagger-ui-dist: install-time telemetry only.
   '@scarf/scarf': false
 overrides:

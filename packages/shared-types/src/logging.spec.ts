@@ -36,3 +36,18 @@ describe('LOG_REDACT_PATHS', () => {
     );
   });
 });
+
+describe('email link redaction (step 9)', () => {
+  it('treats new passwords as sensitive', () => {
+    expect(SENSITIVE_LOG_KEYS).toContain('newPassword');
+  });
+
+  it('redacts the link of an email job, which carries a raw token', () => {
+    expect(LOG_REDACT_PATHS).toEqual(expect.arrayContaining(['data.url', '*.data.url']));
+  });
+
+  it('keeps request paths visible: a bare `url` key is not redacted (req.url)', () => {
+    expect(LOG_REDACT_PATHS).not.toContain('url');
+    expect(LOG_REDACT_PATHS).not.toContain('*.url');
+  });
+});

@@ -84,6 +84,15 @@ export class RefreshTokenService {
     return (await this.store({ userId, familyId: uuidv7(), parentId: null }, manager)).issued;
   }
 
+  /**
+   * Takes the per-user sessions lock inside `manager`'s transaction. Login holds it while it
+   * re-checks the password and starts a family; a password reset holds it while it revokes
+   * every family, so neither can slip past the other.
+   */
+  async lockUserSessions(userId: string, manager: EntityManager): Promise<void> {
+    await this.tokens.lockUserSessions(userId, manager);
+  }
+
   /** Throws {@link UnauthenticatedError} for an unknown, expired, revoked or reused token. */
   async rotate(token: string): Promise<RotatedRefreshToken> {
     const outcome = await this.transactions.run((manager) =>
@@ -116,6 +125,19 @@ export class RefreshTokenService {
         await this.tokens.revokeFamily(stored.familyId, new Date(), manager);
       }
     });
+  }
+
+  /**
+   * Logout everywhere (password reset): revokes every family of the user inside `manager`'s
+   * transaction. Each family is locked first, in a stable order, so a rotation or grace in
+   * flight finishes before the revocation and cannot leave its new token alive.
+   */
+  async revokeAllForUser(userId: string, manager: EntityManager): Promise<void> {
+    await this.tokens.lockUserSessions(userId, manager);
+    for (const familyId of await this.tokens.findLiveFamilyIds(userId, manager)) {
+      await this.tokens.lockFamily(familyId, manager);
+    }
+    await this.tokens.revokeAllForUser(userId, new Date(), manager);
   }
 
   /**
