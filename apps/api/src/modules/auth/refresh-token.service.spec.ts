@@ -97,6 +97,28 @@ class FakeRefreshTokensRepository implements RefreshTokensRepository {
     return Promise.resolve();
   }
 
+  readonly lockedUsers: string[] = [];
+
+  lockUserSessions(userId: string): Promise<void> {
+    this.lockedUsers.push(userId);
+    return Promise.resolve();
+  }
+
+  findLiveFamilyIds(userId: string): Promise<readonly string[]> {
+    const ids = this.rows
+      .filter((row) => row.userId === userId && row.revokedAt === null)
+      .map((row) => row.familyId);
+    return Promise.resolve([...new Set(ids)].sort());
+  }
+
+  revokeAllForUser(userId: string, at: Date, manager: EntityManager): Promise<void> {
+    this.managers.push(manager);
+    this.rows = this.rows.map((row) =>
+      row.userId === userId && row.revokedAt === null ? { ...row, revokedAt: at } : row,
+    );
+    return Promise.resolve();
+  }
+
   live(): readonly StoredToken[] {
     return this.rows.filter((row) => row.revokedAt === null);
   }
@@ -333,6 +355,45 @@ describe('RefreshTokenService', () => {
       await service.revokeFamilyOf(first.token);
 
       await expect(service.rotate(first.token)).rejects.toThrow(UnauthenticatedError);
+    });
+  });
+
+  describe('revokeAllForUser', () => {
+    it('revokes every family of the user and leaves other users alone (logout everywhere)', async () => {
+      await service.issue(USER_ID);
+      const second = await service.issue(USER_ID);
+      await service.rotate(second.token);
+      const stranger = await service.issue('0192f5a0-0000-7000-8000-0000000000ff');
+
+      await service.revokeAllForUser(USER_ID, MANAGER);
+
+      expect(repository.live().map((row) => row.familyId)).toEqual([stranger.familyId]);
+    });
+
+    it('locks each live family in a stable order before revoking, inside the caller transaction', async () => {
+      const first = await service.issue(USER_ID);
+      const second = await service.issue(USER_ID);
+
+      await service.revokeAllForUser(USER_ID, MANAGER);
+
+      expect(repository.lockedFamilies).toEqual([first.familyId, second.familyId].sort());
+      expect(repository.managers.at(-1)).toBe(MANAGER);
+    });
+
+    it('takes the per-user sessions lock first, so a login in flight cannot add a family past it', async () => {
+      await service.issue(USER_ID);
+
+      await service.revokeAllForUser(USER_ID, MANAGER);
+
+      expect(repository.lockedUsers).toEqual([USER_ID]);
+    });
+
+    it('turns a later presentation of a revoked token into an error, not a session', async () => {
+      const issued = await service.issue(USER_ID);
+
+      await service.revokeAllForUser(USER_ID, MANAGER);
+
+      await expect(service.rotate(issued.token)).rejects.toBeInstanceOf(UnauthenticatedError);
     });
   });
 

@@ -39,12 +39,25 @@ const envObjectSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   JWT_PRIVATE_KEY: jwtPrivateKeySchema,
+  /**
+   * The web app's origin. Emailed links are built from it, never from the request's `Host`,
+   * so a forged header cannot point a reset link elsewhere.
+   */
+  WEB_ORIGIN: z.url({ protocol: /^https?$/ }).transform((value) => new URL(value).origin),
+  /** BullMQ key prefix; the worker must use the same one. Tests isolate themselves with it. */
+  QUEUE_PREFIX: z
+    .string()
+    .regex(/^[\w-]{1,64}$/)
+    .default('bull'),
   /** Set by Fly on every machine; its presence means the app runs behind Fly's proxy. */
   FLY_APP_NAME: z.string().min(1).optional(),
 });
 
 /** API environment. Validated once at boot; the app refuses to start when it does not parse. */
 export const envSchema = envObjectSchema.superRefine((env, ctx) => {
+  if (env.NODE_ENV === 'production' && !env.WEB_ORIGIN.startsWith('https://')) {
+    ctx.addIssue({ code: 'custom', path: ['WEB_ORIGIN'], message: 'must be https in production' });
+  }
   if (env.NODE_ENV === 'production' && isDevJwtKey(env.JWT_PRIVATE_KEY)) {
     ctx.addIssue({
       code: 'custom',

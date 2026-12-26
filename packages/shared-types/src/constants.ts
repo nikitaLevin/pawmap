@@ -15,6 +15,7 @@ export const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 export const EMAIL_VERIFICATION_TTL_H = 24;
 export const PASSWORD_RESET_TTL_MIN = 30;
 export const EMAIL_RESEND_COOLDOWN_S = 60;
+export const EMAIL_RESEND_DAILY_MAX = 5;
 export const GRAPHQL_MAX_DEPTH = 7;
 export const GRAPHQL_MAX_COMPLEXITY = 500;
 

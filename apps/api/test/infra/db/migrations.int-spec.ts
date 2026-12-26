@@ -79,8 +79,8 @@ describe('migrations (PostGIS)', () => {
     expect(pending.upQueries.map((query) => query.query)).toEqual([]);
   });
 
-  it('creates the users, refresh_tokens and dogs tables', async () => {
-    expect(await appTables(db())).toEqual(['dogs', 'refresh_tokens', 'users']);
+  it('creates the users, refresh_tokens, dogs and email_tokens tables', async () => {
+    expect(await appTables(db())).toEqual(['dogs', 'email_tokens', 'refresh_tokens', 'users']);
   });
 
   it('enforces unique emails case-insensitively (citext)', async () => {

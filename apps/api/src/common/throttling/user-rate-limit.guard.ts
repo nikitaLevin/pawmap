@@ -36,30 +36,42 @@ export class UserRateLimitGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const rule = this.reflector.get<UserRateLimitRule | undefined>(
+    const rules = this.reflector.get<readonly UserRateLimitRule[] | undefined>(
       USER_RATE_LIMIT,
       context.getHandler(),
     );
-    if (rule === undefined) {
+    if (rules === undefined || rules.length === 0) {
       return true;
     }
     const { userId } = currentUserFromContext(context);
-    // The storage prefixes the throttler name, so the Redis key is `throttle:<rule>:user:<id>`.
-    const { isBlocked } = await this.storage.increment(
-      `user:${userId}`,
-      rule.ttl,
-      rule.limit,
-      rule.ttl,
-      rule.name,
-    );
-    if (isBlocked) {
-      throw new RateLimitedError();
+    // In order, stopping at the first block: a cooldown hit must not use up a longer window.
+    for (const rule of rules) {
+      // The storage prefixes the throttler name, so the Redis key is `throttle:<rule>:user:<id>`.
+      const { isBlocked } = await this.storage.increment(
+        `user:${userId}`,
+        rule.ttl,
+        rule.limit,
+        rule.ttl,
+        rule.name,
+      );
+      if (isBlocked) {
+        throw new RateLimitedError();
+      }
     }
     return true;
   }
 }
 
-/** Limits a handler per user; the class must already be behind an auth guard. */
-export function RateLimitPerUser(rule: UserRateLimitRule): MethodDecorator {
-  return applyDecorators(SetMetadata(USER_RATE_LIMIT, rule), UseGuards(UserRateLimitGuard));
+/**
+ * Limits a handler per user, with one or more windows (each its own bucket). The handler must
+ * already be behind an auth guard that runs first.
+ */
+export function RateLimitPerUser(
+  rule: UserRateLimitRule,
+  ...more: readonly UserRateLimitRule[]
+): MethodDecorator {
+  return applyDecorators(
+    SetMetadata(USER_RATE_LIMIT, [rule, ...more]),
+    UseGuards(UserRateLimitGuard),
+  );
 }

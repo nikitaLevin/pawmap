@@ -17,6 +17,13 @@ function unlimitedHandler(): void {
 }
 RateLimitPerUser(RULE)(limitedHandler, 'updateMe', { value: limitedHandler });
 
+const COOLDOWN = { name: 'resend-cooldown', limit: 1, ttl: 60_000 };
+const DAILY = { name: 'resend-daily', limit: 5, ttl: 86_400_000 };
+function twoWindowHandler(): void {
+  // A short cooldown and a daily cap on the same handler.
+}
+RateLimitPerUser(COOLDOWN, DAILY)(twoWindowHandler, 'resend', { value: twoWindowHandler });
+
 function storage(blocked: boolean) {
   const increment = vi.fn(() =>
     Promise.resolve({ totalHits: 1, timeToExpire: 60, isBlocked: blocked, timeToBlockExpire: 0 }),
@@ -65,5 +72,38 @@ describe('UserRateLimitGuard', () => {
 
     await expect(guard.canActivate(contextFor(USER, unlimitedHandler))).resolves.toBe(true);
     expect(increment).not.toHaveBeenCalled();
+  });
+
+  it('counts every rule of a handler, each in its own bucket', async () => {
+    const { store, increment } = storage(false);
+    const guard = new UserRateLimitGuard(store, new Reflector());
+
+    await expect(guard.canActivate(contextFor(USER, twoWindowHandler))).resolves.toBe(true);
+
+    expect(increment).toHaveBeenCalledTimes(2);
+    expect(increment).toHaveBeenCalledWith(
+      `user:${USER.userId}`,
+      COOLDOWN.ttl,
+      COOLDOWN.limit,
+      COOLDOWN.ttl,
+      COOLDOWN.name,
+    );
+    expect(increment).toHaveBeenCalledWith(
+      `user:${USER.userId}`,
+      DAILY.ttl,
+      DAILY.limit,
+      DAILY.ttl,
+      DAILY.name,
+    );
+  });
+
+  it('stops at the first rule that blocks, so a cooldown hit does not use up the daily cap', async () => {
+    const { store, increment } = storage(true);
+    const guard = new UserRateLimitGuard(store, new Reflector());
+
+    await expect(guard.canActivate(contextFor(USER, twoWindowHandler))).rejects.toThrow(
+      RateLimitedError,
+    );
+    expect(increment).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { type INestApplication, type Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type request from 'supertest';
@@ -20,10 +22,18 @@ export interface TestAppOptions {
   readonly providers?: readonly Type[];
   /** Simulates running on Fly, which sets `FLY_APP_NAME` on every machine. */
   readonly flyAppName?: string;
+  /**
+   * BullMQ key prefix. Test files share one Redis, so each app gets its own prefix unless a
+   * test needs a known one; otherwise one file's API would process another file's jobs.
+   */
+  readonly queuePrefix?: string;
 }
 
+/** The origin emailed links point at in tests. */
+export const TEST_WEB_ORIGIN = 'https://pawmap.test';
+
 /** A validated test env: real connection URLs, a throwaway signing key, silent logs. */
-export function testEnv({ databaseUrl, redisUrl, flyAppName }: TestAppOptions): Env {
+export function testEnv({ databaseUrl, redisUrl, flyAppName, queuePrefix }: TestAppOptions): Env {
   return parseEnv({
     NODE_ENV: 'test',
     LOG_LEVEL: 'silent',
@@ -31,6 +41,8 @@ export function testEnv({ databaseUrl, redisUrl, flyAppName }: TestAppOptions): 
     REDIS_URL: redisUrl,
     JWT_PRIVATE_KEY: testJwtPrivateKey(),
     FLY_APP_NAME: flyAppName,
+    WEB_ORIGIN: TEST_WEB_ORIGIN,
+    QUEUE_PREFIX: queuePrefix ?? `test-${randomUUID()}`,
   });
 }
 

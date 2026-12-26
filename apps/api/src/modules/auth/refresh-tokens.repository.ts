@@ -34,6 +34,15 @@ export interface RefreshTokensRepository {
   ): Promise<void>;
   /** Revokes every still-live token in the family. */
   revokeFamily(familyId: string, at: Date, manager: EntityManager): Promise<void>;
+  /**
+   * Serialises starting a session (login) with revoking all of them (password reset) for one
+   * user, until the transaction ends.
+   */
+  lockUserSessions(userId: string, manager: EntityManager): Promise<void>;
+  /** The families of `userId` that still have a live token, sorted (a stable lock order). */
+  findLiveFamilyIds(userId: string, manager: EntityManager): Promise<readonly string[]>;
+  /** Revokes every still-live token of the user, in every family. */
+  revokeAllForUser(userId: string, at: Date, manager: EntityManager): Promise<void>;
 }
 
 function toRefreshToken(entity: RefreshTokenEntity): RefreshToken {
@@ -117,5 +126,25 @@ export class TypeOrmRefreshTokensRepository implements RefreshTokensRepository {
 
   async revokeFamily(familyId: string, at: Date, manager: EntityManager): Promise<void> {
     await manager.update(RefreshTokenEntity, { familyId, revokedAt: IsNull() }, { revokedAt: at });
+  }
+
+  async lockUserSessions(userId: string, manager: EntityManager): Promise<void> {
+    await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+      `sessions:${userId}`,
+    ]);
+  }
+
+  async findLiveFamilyIds(userId: string, manager: EntityManager): Promise<readonly string[]> {
+    const rows = await manager
+      .createQueryBuilder(RefreshTokenEntity, 'token')
+      .select('DISTINCT token.family_id', 'familyId')
+      .where('token.user_id = :userId AND token.revoked_at IS NULL', { userId })
+      .orderBy('"familyId"')
+      .getRawMany<{ familyId: string }>();
+    return rows.map((row) => row.familyId);
+  }
+
+  async revokeAllForUser(userId: string, at: Date, manager: EntityManager): Promise<void> {
+    await manager.update(RefreshTokenEntity, { userId, revokedAt: IsNull() }, { revokedAt: at });
   }
 }

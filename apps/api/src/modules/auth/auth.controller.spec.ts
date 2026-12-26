@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UnauthenticatedError } from '../../common/errors/domain-error.js';
 import { AuthController } from './auth.controller.js';
+import { type EmailVerificationService } from './email/email-verification.service.js';
+import { type PasswordResetService } from './email/password-reset.service.js';
 import { type AuthResult, type AuthService } from './auth.service.js';
 import { REFRESH_COOKIE_NAME } from './refresh-cookie.js';
 
@@ -55,15 +57,56 @@ describe('AuthController', () => {
     logout: ReturnType<typeof vi.fn>;
   };
   let controller: AuthController;
+  let verification: { verify: ReturnType<typeof vi.fn>; resend: ReturnType<typeof vi.fn> };
+  let passwordReset: { request: ReturnType<typeof vi.fn>; reset: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
+    verification = {
+      verify: vi.fn(() => Promise.resolve()),
+      resend: vi.fn(() => Promise.resolve()),
+    };
+    passwordReset = {
+      request: vi.fn(() => Promise.resolve()),
+      reset: vi.fn(() => Promise.resolve()),
+    };
     auth = {
       register: vi.fn(() => Promise.resolve(RESULT)),
       login: vi.fn(() => Promise.resolve(RESULT)),
       refresh: vi.fn(() => Promise.resolve(RESULT)),
       logout: vi.fn(() => Promise.resolve()),
     };
-    controller = new AuthController(auth as unknown as AuthService);
+    controller = new AuthController(
+      auth as unknown as AuthService,
+      verification as unknown as EmailVerificationService,
+      passwordReset as unknown as PasswordResetService,
+    );
+  });
+
+  describe('email flows', () => {
+    const PARTS = { id: '00000000-0000-7000-8000-000000000e01', secret: 'A'.repeat(43) };
+
+    it('verify-email consumes the token and returns no session', async () => {
+      await expect(controller.verifyEmail({ token: PARTS })).resolves.toBeNull();
+      expect(verification.verify).toHaveBeenCalledWith(PARTS);
+    });
+
+    it('resend acts for the signed-in user only', async () => {
+      await controller.resendVerification({ userId: 'user-1', emailVerified: false });
+
+      expect(verification.resend).toHaveBeenCalledWith('user-1');
+    });
+
+    it('forgot-password answers null whatever the service learns', async () => {
+      await expect(controller.forgotPassword({ email: 'alex@example.com' })).resolves.toBeNull();
+      expect(passwordReset.request).toHaveBeenCalledWith('alex@example.com');
+    });
+
+    it('reset-password passes the token and the new password through', async () => {
+      await expect(
+        controller.resetPassword({ token: PARTS, newPassword: 'new password 1' }),
+      ).resolves.toBeNull();
+      expect(passwordReset.reset).toHaveBeenCalledWith(PARTS, 'new password 1');
+    });
   });
 
   it('register returns the session and puts the refresh token only in the cookie', async () => {

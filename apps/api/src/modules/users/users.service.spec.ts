@@ -22,6 +22,9 @@ function repository(overrides: Partial<UsersRepository> = {}): UsersRepository {
     findById: vi.fn(() => Promise.resolve(USER)),
     findCredentialsByEmail: vi.fn(),
     updateProfile: vi.fn(() => Promise.resolve({ ...USER, bio: 'Hi' })),
+    findPasswordHash: vi.fn(),
+    markEmailVerified: vi.fn(),
+    updatePasswordHash: vi.fn(),
     ...overrides,
   };
 }

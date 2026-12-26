@@ -71,15 +71,16 @@ Next.js 16 differs from older versions; before changing `apps/web`, follow @apps
 
 Requires Node ≥ 22.12 and pnpm via corepack (`corepack enable pnpm`; the version is pinned in `package.json`).
 
-**Works now (steps 1–7):**
+**Works now (steps 1–9 PR A):**
 
 ```bash
 pnpm install
 cp apps/api/.env.example apps/api/.env  # values match docker/compose.yml
+cp apps/notifications/.env.example apps/notifications/.env  # worker: Redis + Mailpit SMTP
 
 # Local infrastructure: Postgres+PostGIS, Redis, MinIO, Mailpit
 docker compose -f docker/compose.yml up -d --wait
-#   Mailpit inbox: http://localhost:8025   MinIO console: http://localhost:9001 (pawmap / pawmap-local-only)
+#   Mailpit inbox (every email the worker sends locally): http://localhost:8025   MinIO console: http://localhost:9001 (pawmap / pawmap-local-only)
 
 pnpm --filter api db:migrate           # apply migrations (the api needs them before /health/ready is green)
 pnpm turbo dev                         # web http://localhost:3000, api http://localhost:3001 (/api/v1/health/ready), worker
@@ -113,7 +114,7 @@ fly deploy --config fly/redis.toml           # Redis only by hand; its build con
 fly secrets list -a pawmap-api               # names and digests only; never print values
 ```
 
-Web https://pawmap-web.fly.dev · API https://pawmap-api.fly.dev. Web, API and worker auto-stop when idle, so the first request after a pause takes a few seconds.
+Web https://pawmap-web.fly.dev · API https://pawmap-api.fly.dev. Web and API auto-stop when idle, so the first request after a pause takes a few seconds; the worker is always on (PLAN §8). Production mail is `MAIL_TRANSPORT=disabled` until a sending domain is verified in Resend.
 
 The `db:*` scripts build the API first and run the TypeORM CLI against `dist/infra/db/data-source.js`. Migrations are listed explicitly in `migrations/index.ts`; a unit test fails if a file is not registered, and an integration test fails if entities drift from the migrations.
 
@@ -126,7 +127,7 @@ pnpm --filter api seed:admin           # idempotent admin seed (ADMIN_EMAIL / AD
 pnpm --filter api seed:demo            # pre-verified demo accounts
 ```
 
-The api's `.env.example` includes a **public, local-only** RS256 key (`JWT_PRIVATE_KEY`, also used by the compose `full` profile); production sets its own with `fly secrets set`. Each app gets its own `.env.example` when it first reads env: the api and the web app now; the worker in step 9 (until then it reads only `HEALTH_PORT`, which defaults to 8080). Copy it to `.env`, which the api's `main.ts` and Next load; variables already set in the shell win. The web's `API_INTERNAL_URL` is read at **build** time (rewrites), so it is a Docker build arg, and `turbo.json` passes it to `build`. Env is validated with zod at boot (`apps/api/src/config/env.ts`), and the app refuses to start if something is missing. The api also refuses to start if Postgres or Redis is unreachable; `/health/ready` reports outages after boot.
+The api's `.env.example` includes a **public, local-only** RS256 key (`JWT_PRIVATE_KEY`, also used by the compose `full` profile); production sets its own with `fly secrets set`. Each app has its own `.env.example`: the api, the worker and the web app. Copy it to `.env`, which the api's and the worker's `main.ts` and Next load; variables already set in the shell win. The web's `API_INTERNAL_URL` is read at **build** time (rewrites), so it is a Docker build arg, and `turbo.json` passes it to `build`. Env is validated with zod at boot (`apps/api/src/config/env.ts`, `apps/notifications/src/config/env.ts`), and the app refuses to start if something is missing. The api's `WEB_ORIGIN` is where emailed links point. The api also refuses to start if Postgres or Redis is unreachable; `/health/ready` reports outages after boot.
 
 **Local Postgres starts empty, like production.** `postgis/postgis` pre-installs PostGIS extensions in its default database; compose and the CI service hide those init scripts so migration 0000 owns the extensions. The image is amd64-only and runs emulated on Apple silicon.
 

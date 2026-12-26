@@ -1,7 +1,7 @@
 # pawmap-notifications (PLAN §3.3, §8). Deployed by .github/workflows/deploy.yml; by hand:
 #   fly deploy . --config fly/notifications.toml --ha=false
 # No public IPs: only a private Flycast address (fly ips allocate-v6 --private).
-# Secrets: REDIS_URL (read from step 9 on).
+# Secrets: REDIS_URL (the same Redis as the API); RESEND_API_KEY once MAIL_TRANSPORT is "resend".
 app = "pawmap-notifications"
 primary_region = "fra"
 swap_size_mb = 512
@@ -15,16 +15,22 @@ kill_timeout = "30s"
 [env]
   NODE_ENV = "production"
   HEALTH_PORT = "8080"
+  LOG_LEVEL = "info"
+  # "disabled" until a sending domain is verified in Resend (SPF, DKIM): every email then fails
+  # permanently and is recorded in the dead-letter queue. To send, set MAIL_TRANSPORT = "resend",
+  # MAIL_FROM = "pawmap <no-reply@your-domain>", and the RESEND_API_KEY secret.
+  MAIL_TRANSPORT = "disabled"
 
-# Internal /health only. The machine stops when no requests arrive and starts on the next
-# Flycast request; BullMQ jobs alone do not wake it, so step 9 must decide how enqueueing
-# wakes the worker (PLAN §8).
+# Internal /health only. The worker is always on (step 9, PLAN §8): Fly starts a stopped machine
+# only for a request through its proxy, and BullMQ jobs wait in Redis, so an auto-stopped worker
+# would leave emails and their retries waiting until something else woke it. One always-on
+# shared-cpu-1x machine costs about $2-3 a month.
 [[services]]
   internal_port = 8080
   protocol = "tcp"
-  auto_stop_machines = "stop"
+  auto_stop_machines = "off"
   auto_start_machines = true
-  min_machines_running = 0
+  min_machines_running = 1
 
   [[services.ports]]
     port = 80
