@@ -2,12 +2,12 @@ import { type MetadataRoute } from 'next';
 
 import { BACKGROUND_COLOR, ICON_SIZES } from '@/config/pwa';
 
-/** Web app manifest: makes pawmap installable to the home screen (PLAN §7). */
+/** Web app manifest: makes Caniva installable to the home screen (PLAN §7). */
 export default function manifest(): MetadataRoute.Manifest {
   const largest = ICON_SIZES[ICON_SIZES.length - 1];
   return {
-    name: 'pawmap',
-    short_name: 'pawmap',
+    name: 'Caniva',
+    short_name: 'Caniva',
     description: 'Find other dog owners nearby during a walk.',
     start_url: '/home',
     display: 'standalone',

@@ -65,7 +65,7 @@ export function VerifyEmailScreen({ api }: VerifyEmailScreenProps) {
             href="/home"
             className="text-center font-semibold text-primary underline-offset-4 hover:underline"
           >
-            Continue to pawmap
+            Continue to Caniva
           </Link>
         </div>
       );

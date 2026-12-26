@@ -1,9 +1,11 @@
-# pawmap — MVP Implementation Plan
+# Caniva — MVP Implementation Plan
 
 > A social network for dog owners. Turn on walk mode and you can find other owners nearby, so the dogs can play and the owners can make friends.
 > This is a portfolio project, so it is built to production standards: clean architecture, tests at every layer, Docker, CI/CD, and a live deployment from early on.
 
-Status: **approved (rev. 4)** · Last updated: 2026-10-31
+Status: **approved (rev. 4)** · Last updated: 2026-12-26
+
+The product is called **Caniva** (Latin *canis* + *via*, "the way dogs meet"). It was renamed from pawmap on 2026-12-26; technical identifiers keep the old name (§8, "Naming").
 
 Revision history:
 - Rev. 2 adds email verification, password reset, an admin role for report moderation, and Web Push on the roadmap.
@@ -743,6 +745,13 @@ Each Dockerfile is built from `turbo prune <app> --docker` output (plus the root
 **The worker runs always-on (decided in step 9).** Fly starts a stopped machine only for a request through its proxy, and BullMQ jobs sit in Redis, so an auto-stopped worker would not see them. The alternative, the API pinging `http://pawmap-notifications.flycast/health` after enqueueing, was rejected: Fly stops the machine again when proxy traffic stops, not when the queue is empty, so retries delayed by backoff (and with them the dead-letter path) could wait until the next email; it also couples the API to Fly networking. `fly/notifications.toml` sets `auto_stop_machines = "off"` and `min_machines_running = 1`, about +$2–3 a month.
 
 **Email in production** waits for a sending domain: `MAIL_TRANSPORT = "disabled"` makes every email fail permanently into the dead-letter queue. Switching to Resend: verify the domain (SPF, DKIM), then set `MAIL_TRANSPORT = "resend"` and `MAIL_FROM` in `fly/notifications.toml` and the `RESEND_API_KEY` secret.
+
+**Naming (decided 2026-12-26).** The product was renamed from pawmap to Caniva. Only user-facing text changed: UI copy, page titles and meta tags, the PWA manifest, email templates, the sender display name in `MAIL_FROM` defaults, the Swagger title and the docs. These identifiers keep `pawmap` on purpose, because renaming them would break deployments, sessions or saved preferences, or would cost a migration for nothing a user sees:
+- Fly apps (`pawmap-web`, `pawmap-api`, `pawmap-notifications`, `pawmap-redis`), their `*.fly.dev` / `*.flycast` / `*.internal` hostnames and the Tigris bucket `pawmap-uploads`. The `caniva.app` domain is connected separately.
+- The repo name, the root package name and the `@pawmap/*` workspace scope.
+- Database and local credentials (`pawmap` user, password and database in compose, CI and `.env.example`; MinIO `pawmap` / `pawmap-local-only`), the compose project name and local image tags.
+- Browser storage and cookies: `pawmap-theme`, `pawmap-last-position`, the Web Lock `pawmap-refresh` and the `pawmap_refresh` cookie, so existing sessions and preferences keep working.
+- Internal Redis names (`pawmap:user-rate-limit`, ioredis connection names), the `X-Pawmap-Job` mail header, and test-fixture hosts (`pawmap.example`, `pawmap.test`, `pawmap.invalid`).
 
 ---
 

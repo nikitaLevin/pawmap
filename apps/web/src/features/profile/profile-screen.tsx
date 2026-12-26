@@ -24,7 +24,7 @@ export function ProfileScreen() {
           Appearance
         </h2>
         <p className="text-sm text-muted-foreground">
-          Follow your device, or keep pawmap light or dark.
+          Follow your device, or keep Caniva light or dark.
         </p>
         <ThemeToggle />
       </section>

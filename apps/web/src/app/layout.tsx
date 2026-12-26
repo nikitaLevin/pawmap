@@ -14,7 +14,7 @@ import { Toaster } from '@/shared/ui/toaster';
 const dmSans = DM_Sans({ subsets: ['latin'], variable: '--font-dm-sans', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: { default: 'pawmap', template: '%s · pawmap' },
+  title: { default: 'Caniva', template: '%s · Caniva' },
   description: 'Find other dog owners nearby during a walk.',
 };
 

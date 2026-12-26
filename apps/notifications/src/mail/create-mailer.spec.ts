@@ -6,7 +6,7 @@ import { DisabledMailer, PermanentMailError } from './mailer.js';
 import { ResendMailer } from './resend.mailer.js';
 import { SmtpMailer } from './smtp.mailer.js';
 
-const BASE = { REDIS_URL: 'redis://localhost:6379', MAIL_FROM: 'pawmap <no-reply@pawmap.local>' };
+const BASE = { REDIS_URL: 'redis://localhost:6379', MAIL_FROM: 'Caniva <no-reply@caniva.local>' };
 
 describe('createMailer', () => {
   it('uses SMTP for Mailpit', () => {

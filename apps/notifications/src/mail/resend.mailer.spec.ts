@@ -5,7 +5,7 @@ import { ResendMailer } from './resend.mailer.js';
 
 const MESSAGE: MailMessage = {
   to: 'alex@example.com',
-  subject: 'Confirm your email for pawmap',
+  subject: 'Confirm your email for Caniva',
   text: 'Hi Alex',
   html: '<p>Hi Alex</p>',
   idempotencyKey: 'email.verify.00000000-0000-7000-8000-000000000e01',
@@ -16,7 +16,7 @@ function mailerAnswering(status: number) {
     Promise.resolve(new Response(JSON.stringify({ message: 'secret details' }), { status })),
   );
   const mailer = new ResendMailer(
-    { apiKey: 're_test_key', from: 'pawmap <hi@pawmap.example>' },
+    { apiKey: 're_test_key', from: 'Caniva <hi@pawmap.example>' },
     fetchFn,
   );
   return { fetchFn, mailer };
@@ -34,7 +34,7 @@ describe('ResendMailer', () => {
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer re_test_key');
     expect(new Headers(init?.headers).get('idempotency-key')).toBe(MESSAGE.idempotencyKey);
     expect(JSON.parse(typeof init?.body === 'string' ? init.body : '')).toEqual({
-      from: 'pawmap <hi@pawmap.example>',
+      from: 'Caniva <hi@pawmap.example>',
       to: ['alex@example.com'],
       subject: MESSAGE.subject,
       text: MESSAGE.text,

@@ -128,7 +128,7 @@ describe('VerifyEmailBanner', () => {
     await user.click(screen.getByRole('button', { name: 'Resend email' }));
 
     expect(await screen.findByTestId('verify-email-banner-message')).toHaveTextContent(
-      /Could not reach pawmap/,
+      /Could not reach Caniva/,
     );
     expect(screen.getByRole('button', { name: 'Resend email' })).toBeEnabled();
   });

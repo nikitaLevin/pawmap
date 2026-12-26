@@ -19,7 +19,7 @@ test('a new owner verifies their address from the emailed link', async ({ page }
   await expect(page.getByText('Your email is verified.')).toBeVisible();
   // The token never stays in the address bar.
   expect(new URL(page.url()).hash).toBe('');
-  await page.getByRole('link', { name: 'Continue to pawmap' }).click();
+  await page.getByRole('link', { name: 'Continue to Caniva' }).click();
   await expect(page).toHaveURL('/home');
   await expect(banner).toBeHidden();
 });
@@ -78,7 +78,7 @@ test('a forgotten password is reset from the emailed link; the old one stops wor
   await page.getByRole('button', { name: 'Send reset link' }).click();
   await expect(page.getByRole('status')).toContainText('If an account exists for that address');
 
-  const [email] = await waitForEmails(owner.email, 'Reset your pawmap password');
+  const [email] = await waitForEmails(owner.email, 'Reset your Caniva password');
   if (email === undefined) {
     throw new Error('no reset email');
   }
@@ -89,7 +89,7 @@ test('a forgotten password is reset from the emailed link; the old one stops wor
   await page.getByLabel('New password').fill(NEW_PASSWORD);
   await page.getByRole('button', { name: 'Set new password' }).click();
   await expect(page.getByText(/Your password was changed/)).toBeVisible();
-  await waitForEmails(owner.email, 'Your pawmap password was changed');
+  await waitForEmails(owner.email, 'Your Caniva password was changed');
 
   await page.getByRole('link', { name: 'Log in' }).click();
   await page.getByLabel('Email').fill(owner.email);

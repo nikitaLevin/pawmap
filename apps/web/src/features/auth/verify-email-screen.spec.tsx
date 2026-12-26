@@ -66,7 +66,7 @@ describe('VerifyEmailScreen', () => {
 
     expect(await screen.findByText('Your email is verified.')).toBeInTheDocument();
     expect(bodies).toEqual([{ token: TOKEN }]);
-    expect(screen.getByRole('link', { name: 'Continue to pawmap' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Continue to Caniva' })).toHaveAttribute(
       'href',
       '/home',
     );

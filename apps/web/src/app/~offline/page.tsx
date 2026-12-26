@@ -10,7 +10,7 @@ export default function OfflinePage() {
       <WifiOff aria-hidden className="mx-auto size-12 text-muted-foreground" />
       <h1 className="text-2xl font-bold">You are offline</h1>
       <p className="text-muted-foreground">
-        pawmap needs a connection to show who is out walking. It will work again as soon as you are
+        Caniva needs a connection to show who is out walking. It will work again as soon as you are
         back online.
       </p>
     </main>

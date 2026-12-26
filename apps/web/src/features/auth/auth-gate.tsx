@@ -38,7 +38,7 @@ export function AuthGate({ children }: { readonly children: ReactNode }) {
     return (
       <div className="mx-auto grid max-w-md gap-4 p-6">
         <p role="alert">
-          We can&apos;t reach pawmap right now. Your session is still saved on this device.
+          We can&apos;t reach Caniva right now. Your session is still saved on this device.
         </p>
         <Button
           onClick={() => {

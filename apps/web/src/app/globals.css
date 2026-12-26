@@ -1,5 +1,5 @@
 /*
- * pawmap design tokens ("Clay": one brand colour on warm, clay-tinted neutrals).
+ * Caniva design tokens ("Clay": one brand colour on warm, clay-tinted neutrals).
  *
  * Layer 1 — theme values. `:root` holds the light theme, `.dark` the dark one; next-themes puts
  * the `dark` class on <html> (system preference or the user's choice). Components never use raw

@@ -4,9 +4,9 @@ Guidance for AI assistants and contributors working in this repository.
 
 ## Project
 
-**pawmap** is a social network for dog owners. An owner turns on *walk mode* to show up on a live map, finds other owners nearby so the dogs can play, and makes friends. It is a portfolio project built to production standards: clean architecture, tests at every layer, Docker, CI/CD and continuous deployment to Fly.io.
+**Caniva** (renamed from pawmap on 2026-12-26) is a social network for dog owners. An owner turns on *walk mode* to show up on a live map, finds other owners nearby so the dogs can play, and makes friends. It is a portfolio project built to production standards: clean architecture, tests at every layer, Docker, CI/CD and continuous deployment to Fly.io.
 
-**The source of truth is [docs/PLAN.md](docs/PLAN.md)**: scope, privacy rules, architecture, DB schema, GraphQL/REST/WebSocket contracts, implementation order, and testing & CI. Read the relevant section before changing anything. Architecture decisions live in [docs/adr/](docs/adr/):
+**The source of truth is [docs/PLAN.md](docs/PLAN.md)**: scope, privacy rules, architecture, DB schema, GraphQL/REST/WebSocket contracts, implementation order, and testing & CI. Read the relevant section before changing anything. Infrastructure, package, database and storage identifiers keep the `pawmap` name on purpose (PLAN §8, "Naming"); only user-facing text says Caniva. Architecture decisions live in [docs/adr/](docs/adr/):
 
 | ADR | Decision | Status |
 |---|---|---|

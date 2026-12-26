@@ -94,12 +94,12 @@ describe('RegisterForm', () => {
   it('explains a connection problem', async () => {
     const { user } = setup({
       register: vi.fn(() =>
-        Promise.reject(new ApiRequestError(0, 'NETWORK_ERROR', 'Could not reach pawmap.')),
+        Promise.reject(new ApiRequestError(0, 'NETWORK_ERROR', 'Could not reach Caniva.')),
       ),
     });
 
     await fill(user, {});
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach pawmap.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach Caniva.');
   });
 });

@@ -5,8 +5,8 @@ import manifest from './manifest';
 describe('web app manifest', () => {
   it('opens the signed-in home as a standalone app', () => {
     expect(manifest()).toMatchObject({
-      name: 'pawmap',
-      short_name: 'pawmap',
+      name: 'Caniva',
+      short_name: 'Caniva',
       start_url: '/home',
       display: 'standalone',
     });

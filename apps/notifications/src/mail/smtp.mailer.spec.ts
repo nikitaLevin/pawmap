@@ -11,7 +11,7 @@ const { SmtpMailer } = await import('./smtp.mailer.js');
 
 const MESSAGE: MailMessage = {
   to: 'alex@example.com',
-  subject: 'Confirm your email for pawmap',
+  subject: 'Confirm your email for Caniva',
   text: 'Hi Alex',
   html: '<p>Hi Alex</p>',
   idempotencyKey: 'email.verify.00000000-0000-7000-8000-000000000e01',
@@ -23,7 +23,7 @@ describe('SmtpMailer', () => {
   });
 
   it('connects to the configured server with nodemailer logging off', () => {
-    new SmtpMailer({ url: 'smtp://mailpit:1025', from: 'pawmap <no-reply@pawmap.local>' });
+    new SmtpMailer({ url: 'smtp://mailpit:1025', from: 'Caniva <no-reply@caniva.local>' });
 
     // Transport options, not per-message defaults: only these switch nodemailer's logger off.
     expect(createTransport).toHaveBeenCalledWith({
@@ -35,12 +35,12 @@ describe('SmtpMailer', () => {
 
   it('sends from the configured sender and tags the message with the job id', async () => {
     sendMail.mockResolvedValue({});
-    const mailer = new SmtpMailer({ url: 'smtp://x', from: 'pawmap <no-reply@pawmap.local>' });
+    const mailer = new SmtpMailer({ url: 'smtp://x', from: 'Caniva <no-reply@caniva.local>' });
 
     await mailer.send(MESSAGE);
 
     expect(sendMail).toHaveBeenCalledWith({
-      from: 'pawmap <no-reply@pawmap.local>',
+      from: 'Caniva <no-reply@caniva.local>',
       to: MESSAGE.to,
       subject: MESSAGE.subject,
       text: MESSAGE.text,

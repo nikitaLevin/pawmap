@@ -87,7 +87,7 @@ describe('notifications worker with SMTP (Mailpit)', () => {
       const inbox = await mailpitInbox(mailpit(), to);
       return inbox.length > 0 ? inbox : undefined;
     }, 'the verification email');
-    expect(email?.subject).toBe('Confirm your email for pawmap');
+    expect(email?.subject).toBe('Confirm your email for Caniva');
     expect(email?.text).toContain(job.data.url);
   });
 
