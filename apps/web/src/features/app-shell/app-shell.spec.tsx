@@ -76,6 +76,20 @@ describe('AppShell', () => {
     expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current');
   });
 
+  it('reminds an unverified owner to confirm their address, above the page', async () => {
+    const { wrapper: Wrapper } = await signedIn();
+
+    render(
+      <Wrapper>
+        <AppShell>
+          <p>page</p>
+        </AppShell>
+      </Wrapper>,
+    );
+
+    expect(screen.getByRole('region', { name: 'Confirm your email' })).toBeInTheDocument();
+  });
+
   it('gives pages a GraphQL client that sends the session’s access token', async () => {
     const seen: (string | null)[] = [];
     server.use(

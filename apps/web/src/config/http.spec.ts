@@ -61,8 +61,8 @@ describe('buildRewrites', () => {
 });
 
 describe('buildSecurityHeaders', () => {
-  it('applies to every route', () => {
-    expect(buildSecurityHeaders({ dev: false })).toMatchObject([{ source: '/:path*' }]);
+  it('applies to every route first, so page-specific rules after it can override a header', () => {
+    expect(buildSecurityHeaders({ dev: false })[0]).toMatchObject({ source: '/:path*' });
   });
 
   it('sets a restrictive content security policy in production', () => {
@@ -115,5 +115,27 @@ describe('buildSecurityHeaders', () => {
     expect(headerValue(headers, 'Referrer-Policy')).toBe('strict-origin-when-cross-origin');
     expect(headerValue(headers, 'Permissions-Policy')).toContain('geolocation=(self)');
     expect(headerValue(headers, 'Permissions-Policy')).toContain('camera=()');
+  });
+
+  it.each(['/verify-email', '/reset-password', '/forgot-password'])(
+    'sends no referrer from %s, the pages that read emailed tokens',
+    (path) => {
+      const rules = buildSecurityHeaders({ dev: false });
+      const index = rules.findIndex(
+        (rule) => new RegExp(`^${rule.source}$`).test(path) && rule.source !== '/:path*',
+      );
+
+      expect(index).toBeGreaterThan(0);
+      expect(headerValue(rules[index]?.headers ?? [], 'Referrer-Policy')).toBe('no-referrer');
+    },
+  );
+
+  it('keeps the default referrer policy everywhere else', () => {
+    const rules = buildSecurityHeaders({ dev: false });
+
+    const special = rules.filter((rule) => rule.source !== '/:path*');
+    for (const rule of special) {
+      expect(new RegExp(`^${rule.source}$`).test('/login')).toBe(false);
+    }
   });
 });

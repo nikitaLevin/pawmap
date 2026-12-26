@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 
 import { useAuth } from '@/features/auth/auth-provider';
+import { VerifyEmailBanner } from '@/features/auth/verify-email-banner';
 import { createApolloClient } from '@/shared/graphql/apollo-client';
 import { BottomNav } from '@/shared/ui/bottom-nav';
 
@@ -23,6 +24,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   return (
     <ApolloProvider client={client}>
       <div className="flex h-dvh flex-col">
+        <VerifyEmailBanner />
         <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
         <BottomNav items={APP_SECTIONS} currentPath={pathname} />
       </div>

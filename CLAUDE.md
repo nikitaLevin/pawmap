@@ -71,7 +71,7 @@ Next.js 16 differs from older versions; before changing `apps/web`, follow @apps
 
 Requires Node ≥ 22.12 and pnpm via corepack (`corepack enable pnpm`; the version is pinned in `package.json`).
 
-**Works now (steps 1–9 PR A):**
+**Works now (steps 1–9):**
 
 ```bash
 pnpm install
@@ -89,7 +89,7 @@ pnpm turbo dev                         # web http://localhost:3000, api http://l
 pnpm turbo lint typecheck test build   # the full local gate; a second run is a full cache hit
 pnpm --filter api test --coverage      # per-package coverage gates: 80% api/notifications/shared-types, 70% web
 pnpm turbo test:int                    # integration tests (Testcontainers; needs Docker, not the compose stack)
-pnpm --filter web test:e2e              # Playwright against the running compose `full` profile (install once: pnpm --filter web exec playwright install chromium)
+pnpm --filter web test:e2e              # Playwright against the running compose `full` profile; email tests read Mailpit's API (install once: pnpm --filter web exec playwright install chromium)
 pnpm format:check                      # Prettier (Markdown and the generated schema.gql are excluded on purpose)
 pnpm --filter api schema:generate      # rewrite apps/api/src/schema.gql from the resolvers (Testcontainers; needs Docker)
                                        # GraphQL Sandbox (outside production): http://localhost:3001/graphql
