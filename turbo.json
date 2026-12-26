@@ -7,6 +7,12 @@
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
       "env": ["API_INTERNAL_URL"]
     },
+    "@pawmap/web#typecheck": {
+      "dependsOn": ["^build", "@pawmap/web#build"]
+    },
+    "@pawmap/web#lint": {
+      "dependsOn": ["^build", "@pawmap/web#build"]
+    },
     "dev": {
       "dependsOn": ["^build"],
       "cache": false,
