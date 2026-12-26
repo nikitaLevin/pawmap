@@ -66,8 +66,17 @@ export function buildSecurityHeaders({ dev }: { readonly dev: boolean }): Header
         },
       ],
     },
+    // After the rule above: for a header both set, Next sends the later one. These pages read
+    // emailed tokens; no request they make names the page they came from (step 9).
+    {
+      source: TOKEN_PAGES_SOURCE,
+      headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+    },
   ];
 }
+
+/** `/verify-email`, `/reset-password` and `/forgot-password`, as a Next path pattern. */
+const TOKEN_PAGES_SOURCE = '/(verify-email|reset-password|forgot-password)';
 
 /**
  * The map (step 6a) adds only the tile origin: `connect-src` for the style, tiles and glyphs

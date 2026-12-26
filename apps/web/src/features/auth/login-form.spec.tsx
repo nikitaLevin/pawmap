@@ -104,6 +104,15 @@ describe('LoginForm', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/too many attempts/i);
   });
 
+  it('links to the forgot-password page', () => {
+    setup();
+
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
+  });
+
   it('links to registration', () => {
     setup();
 

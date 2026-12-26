@@ -73,6 +73,14 @@ export function LoginForm({ next }: LoginFormProps) {
         error={errors.password?.message}
         {...register('password')}
       />
+      <p className="-mt-2 text-right text-sm">
+        <Link
+          href="/forgot-password"
+          className="font-semibold text-primary underline-offset-4 hover:underline"
+        >
+          Forgot password?
+        </Link>
+      </p>
       <Button type="submit" size="lg" disabled={isSubmitting || done}>
         {isSubmitting || done ? 'Logging in…' : 'Log in'}
       </Button>

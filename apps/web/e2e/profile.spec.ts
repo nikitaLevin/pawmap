@@ -17,7 +17,8 @@ test('the owner edits their profile over GraphQL and it survives a reload', asyn
     .click();
   await expect(page).toHaveURL('/profile');
   await expect(page.getByRole('heading', { name: owner.name })).toBeVisible();
-  await expect(page.getByText(owner.email)).toBeVisible();
+  // In `main`: the verify-email banner above it shows the address too.
+  await expect(page.getByRole('main').getByText(owner.email)).toBeVisible();
 
   await page.getByRole('button', { name: 'Edit profile' }).click();
   await page.getByLabel('Name').fill('Sam the walker');
