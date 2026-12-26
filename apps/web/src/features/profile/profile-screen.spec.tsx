@@ -9,7 +9,14 @@ import { graphqlApi, graphqlError, graphqlResponse, signedInGraphqlHarness } fro
 
 import { ProfileScreen } from './profile-screen';
 
-const server = setupServer();
+/** The dogs section on the same screen asks for the owner's dogs; it has none here. */
+const server = setupServer(
+  graphqlApi.query('MyDogs', () =>
+    graphqlResponse({
+      data: { myDogs: { __typename: 'DogConnection', items: [], nextCursor: null } },
+    }),
+  ),
+);
 
 const PROFILE = {
   __typename: 'Me',
@@ -67,7 +74,12 @@ describe('ProfileScreen view', () => {
 
     render(<ProfileScreen />, { wrapper });
 
-    expect(screen.getByRole('status')).toHaveTextContent('Loading your profile');
+    // The dogs section below has its own loading status.
+    expect(
+      screen
+        .getAllByRole('status')
+        .some((status) => status.textContent.includes('Loading your profile')),
+    ).toBe(true);
     expect(await screen.findByRole('heading', { name: 'Alex' })).toBeVisible();
     expect(screen.getByText('alex@example.com')).toBeVisible();
     expect(screen.getByText('Email not verified')).toBeVisible();

@@ -31,13 +31,16 @@ function yearsBefore(day: string, years: number): string {
  * A calendar date (`YYYY-MM-DD`, as `z.iso.date` checks: real days only), or `null` when the
  * owner does not know it. Not after today in any time zone, so an owner anywhere can enter a
  * puppy born today, and not more than {@link DOG_AGE_MAX_YEARS} years ago. ISO dates compare
- * correctly as strings.
+ * correctly as strings. The messages are written for people: forms show them as they are,
+ * and the API returns them in `BAD_USER_INPUT`.
  */
 export const dogBirthDateSchema = z.iso
   .date()
-  .refine((day) => day <= latestToday(new Date()), { message: 'Cannot be in the future' })
+  .refine((day) => day <= latestToday(new Date()), {
+    message: 'A birth date can’t be in the future.',
+  })
   .refine((day) => day >= yearsBefore(latestToday(new Date()), DOG_AGE_MAX_YEARS), {
-    message: `Must be within the last ${String(DOG_AGE_MAX_YEARS)} years`,
+    message: `Enter a birth date within the last ${String(DOG_AGE_MAX_YEARS)} years.`,
   })
   .nullable();
 
