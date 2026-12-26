@@ -1,7 +1,7 @@
 import { QueryFailedError } from 'typeorm';
 import { describe, expect, it } from 'vitest';
 
-import { isUniqueViolation } from './postgres-errors.js';
+import { isForeignKeyViolation, isUniqueViolation } from './postgres-errors.js';
 
 function queryFailed(driverError: unknown): QueryFailedError {
   return new QueryFailedError('INSERT …', [], driverError as Error);
@@ -18,5 +18,13 @@ describe('isUniqueViolation', () => {
 
   it('is false for errors that are not query failures', () => {
     expect(isUniqueViolation(Object.assign(new Error('x'), { code: '23505' }))).toBe(false);
+  });
+});
+
+describe('isForeignKeyViolation', () => {
+  it('recognises SQLSTATE 23503 and nothing else', () => {
+    expect(isForeignKeyViolation(queryFailed({ code: '23503' }))).toBe(true);
+    expect(isForeignKeyViolation(queryFailed({ code: '23505' }))).toBe(false);
+    expect(isForeignKeyViolation(new Error('23503'))).toBe(false);
   });
 });

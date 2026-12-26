@@ -7,6 +7,7 @@ import { EnvModule } from './config/env.module.js';
 import { DatabaseModule } from './infra/db/database.module.js';
 import { RedisModule } from './infra/redis/redis.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { DogsModule } from './modules/dogs/dogs.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 
@@ -21,6 +22,7 @@ import { UsersModule } from './modules/users/users.module.js';
     HealthModule,
     AuthModule,
     UsersModule,
+    DogsModule,
   ],
 })
 export class AppModule {}

@@ -4,11 +4,19 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ConflictError } from '../errors/domain-error.js';
 import { createGraphqlOptions } from './graphql-options.js';
+import { type RequestLoaders } from './request-loaders.js';
 
 function options(production: boolean) {
   const logError = vi.fn();
-  return { config: createGraphqlOptions({ production, logError }), logError };
+  const createLoaders = vi.fn(() => ({ marker: Symbol('loaders') }) as unknown as RequestLoaders);
+  return {
+    config: createGraphqlOptions({ production, logError, createLoaders }),
+    logError,
+    createLoaders,
+  };
 }
+
+type ContextFactory = (ctx: object) => { readonly loaders?: unknown };
 
 /** The plugin's identifying name, from Apollo's internal `__internal_plugin_id__`. */
 function pluginIds(production: boolean): readonly string[] {
@@ -88,14 +96,26 @@ describe('createGraphqlOptions', () => {
     expect(logError).toHaveBeenCalledWith(original.stack);
   });
 
-  it('builds the context from the Express request and response', () => {
+  it('builds the context from the Express request and response, with loaders', () => {
     const req = {};
     const res = {};
+    const { config, createLoaders } = options(false);
 
-    expect((options(false).config.context as (ctx: object) => object)({ req, res })).toEqual({
-      req,
-      res,
-    });
+    const context = (config.context as ContextFactory)({ req, res });
+
+    const [built] = createLoaders.mock.results;
+    expect(context).toEqual({ req, res, loaders: built?.value as unknown });
+  });
+
+  it('creates new DataLoaders for every request, so no cache is shared between users', () => {
+    const { config, createLoaders } = options(false);
+    const build = config.context as ContextFactory;
+
+    const first = build({ req: {}, res: {} });
+    const second = build({ req: {}, res: {} });
+
+    expect(createLoaders).toHaveBeenCalledTimes(2);
+    expect(first.loaders).not.toBe(second.loaders);
   });
 
   it('limits depth to the shared constant', () => {

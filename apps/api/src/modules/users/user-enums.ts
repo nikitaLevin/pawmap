@@ -5,7 +5,7 @@ import { type Interest, INTERESTS, USER_ROLES, type UserRole } from '@pawmap/sha
  * GraphQL enums from the shared value lists, so the schema, the DB and the web app use one
  * spelling (`hiking`, `admin`) and GraphQL itself rejects a value that is not on the list.
  */
-function enumOf<T extends string>(values: readonly T[]): { readonly [K in T]: K } {
+export function enumOf<T extends string>(values: readonly T[]): { readonly [K in T]: K } {
   return Object.fromEntries(values.map((value) => [value, value])) as { readonly [K in T]: K };
 }
 

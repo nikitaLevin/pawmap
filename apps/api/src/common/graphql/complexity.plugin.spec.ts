@@ -2,7 +2,11 @@ import { type GraphQLRequestContextDidResolveOperation } from '@apollo/server';
 import { buildSchema, GraphQLError, parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
-import { createComplexityPlugin } from './complexity.plugin.js';
+import {
+  connectionComplexity,
+  createComplexityPlugin,
+  DB_FIELD_COMPLEXITY,
+} from './complexity.plugin.js';
 
 const ROOT_COST = 10;
 
@@ -90,5 +94,47 @@ describe('createComplexityPlugin', () => {
     await expect(check(500, query, { n: 'many' })).rejects.toMatchObject({
       extensions: { code: 'BAD_USER_INPUT' },
     });
+  });
+});
+
+describe('connectionComplexity', () => {
+  it('charges the DB cost plus the selection once per item the page can hold', () => {
+    const estimate = connectionComplexity(10);
+
+    expect(
+      estimate({
+        args: { first: 4 },
+        childComplexity: 3,
+        field: {} as never,
+
+        type: {} as never,
+      }),
+    ).toBe(DB_FIELD_COMPLEXITY + 4 * 3);
+  });
+
+  it('uses the default page size when `first` is not given', () => {
+    const estimate = connectionComplexity(10);
+
+    expect(
+      estimate({
+        args: {},
+        childComplexity: 3,
+        field: {} as never,
+
+        type: {} as never,
+      }),
+    ).toBe(DB_FIELD_COMPLEXITY + 10 * 3);
+  });
+
+  it.each([
+    ['a negative first, which would lower the cost of the whole operation', -100_000, 1],
+    ['zero', 0, 1],
+    ['more than a page can hold', 1_000, 10],
+  ])('prices %s as the nearest allowed page size', (_case, first, priced) => {
+    const estimate = connectionComplexity(10);
+
+    expect(
+      estimate({ args: { first }, childComplexity: 3, field: {} as never, type: {} as never }),
+    ).toBe(DB_FIELD_COMPLEXITY + priced * 3);
   });
 });

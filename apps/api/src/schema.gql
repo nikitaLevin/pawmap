@@ -1,6 +1,92 @@
 # Generated from the code-first resolvers. Do not edit by hand:
 # run `pnpm --filter @pawmap/api schema:generate` (needs Docker) and commit the result.
 
+"""BREEDS in shared-types."""
+enum Breed {
+  australian_shepherd
+  beagle
+  bernese_mountain_dog
+  bichon_frise
+  border_collie
+  boxer
+  cavalier_king_charles_spaniel
+  chihuahua
+  cocker_spaniel
+  dachshund
+  dalmatian
+  french_bulldog
+  german_shepherd
+  golden_retriever
+  great_dane
+  greyhound
+  havanese
+  husky
+  jack_russell_terrier
+  labradoodle
+  labrador_retriever
+  maltese
+  miniature_schnauzer
+  mixed
+  other
+  pomeranian
+  poodle
+  pug
+  rhodesian_ridgeback
+  rottweiler
+  shiba_inu
+  shih_tzu
+  staffordshire_bull_terrier
+  vizsla
+  weimaraner
+  west_highland_white_terrier
+  whippet
+  yorkshire_terrier
+}
+
+input CreateDogInput {
+  """`YYYY-MM-DD`, not in the future."""
+  birthDate: String
+  breed: Breed!
+  name: String!
+  size: DogSize!
+  sociability: DogSociability!
+  temperament: [Temperament!]
+}
+
+"""A dog of the signed-in owner."""
+type Dog {
+  """`YYYY-MM-DD`; null when unknown."""
+  birthDate: String
+  breed: Breed!
+  id: ID!
+  name: String!
+  size: DogSize!
+  sociability: DogSociability!
+  temperament: [Temperament!]!
+}
+
+"""A page of dogs, oldest first."""
+type DogConnection {
+  items: [Dog!]!
+
+  """Pass as `after` for the next page."""
+  nextCursor: String
+}
+
+enum DogSize {
+  giant
+  large
+  medium
+  small
+}
+
+"""How well the dog gets on with other dogs."""
+enum DogSociability {
+  friendly
+  not_friendly
+  selective
+}
+
 """An owner interest from the shared list (INTERESTS in shared-types)."""
 enum Interest {
   agility
@@ -31,6 +117,14 @@ type Me {
 }
 
 type Mutation {
+  createDog(input: CreateDogInput!): Dog!
+
+  """Owner only; another owner’s dog is NOT_FOUND."""
+  deleteDog(id: ID!): Boolean!
+
+  """Owner only; another owner’s dog is NOT_FOUND."""
+  updateDog(id: ID!, input: UpdateDogInput!): Dog!
+
   """Changes the display name, bio or interests of the signed-in owner."""
   updateMe(input: UpdateMeInput!): Me!
 }
@@ -38,6 +132,37 @@ type Mutation {
 type Query {
   """The signed-in owner."""
   me: Me!
+
+  """The signed-in owner’s dogs, oldest first."""
+  myDogs(
+    """A `nextCursor` from the previous page."""
+    after: String
+    first: Int! = 10
+  ): DogConnection!
+}
+
+"""TEMPERAMENTS in shared-types."""
+enum Temperament {
+  calm
+  cuddly
+  curious
+  energetic
+  gentle
+  independent
+  playful
+  protective
+  shy
+  vocal
+}
+
+"""A partial update; only birthDate can be null."""
+input UpdateDogInput {
+  birthDate: String
+  breed: Breed
+  name: String
+  size: DogSize
+  sociability: DogSociability
+  temperament: [Temperament!]
 }
 
 """A partial update of the own profile."""

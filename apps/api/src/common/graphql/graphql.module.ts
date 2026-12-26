@@ -4,6 +4,8 @@ import { GraphQLModule } from '@nestjs/graphql';
 
 import { type Env } from '../../config/env.js';
 import { ENV } from '../../config/env.module.js';
+import { DogLoadersFactory } from '../../modules/dogs/dog-loaders.js';
+import { DogsModule } from '../../modules/dogs/dogs.module.js';
 import { createGraphqlOptions } from './graphql-options.js';
 
 const logger = new Logger('GraphQL');
@@ -13,13 +15,15 @@ const logger = new Logger('GraphQL');
   imports: [
     GraphQLModule.forRootAsync<ApolloDriverConfig>({
       driver: ApolloDriver,
-      inject: [ENV],
-      useFactory: (env: Env) =>
+      imports: [DogsModule],
+      inject: [ENV, DogLoadersFactory],
+      useFactory: (env: Env, dogLoaders: DogLoadersFactory) =>
         createGraphqlOptions({
           production: env.NODE_ENV === 'production',
           logError: (detail) => {
             logger.error(detail);
           },
+          createLoaders: () => dogLoaders.create(),
         }),
     }),
   ],

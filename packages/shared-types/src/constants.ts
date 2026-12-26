@@ -29,3 +29,15 @@ export const DISPLAY_NAME_MAX = 50;
 export const BIO_MAX = 500;
 /** How many entries of {@link INTERESTS} one profile may pick. */
 export const INTERESTS_MAX = 8;
+
+// Dog profiles (PLAN §4 `dogs`).
+/** `dogs.name` is `varchar(40)`. */
+export const DOG_NAME_MAX = 40;
+/** `dogs.breed` is `varchar(60)`; values come from {@link BREEDS}. */
+export const DOG_BREED_MAX = 60;
+/** How many entries of {@link TEMPERAMENTS} one dog may have. */
+export const TEMPERAMENTS_MAX = 5;
+/** Oldest birth date accepted, in years before today; no dog lives this long. */
+export const DOG_AGE_MAX_YEARS = 30;
+/** Dogs one owner may have; enforced by the API, also the largest `myDogs` page. */
+export const DOGS_PER_OWNER_MAX = 10;

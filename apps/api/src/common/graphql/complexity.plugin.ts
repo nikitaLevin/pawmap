@@ -1,5 +1,6 @@
 import { type ApolloServerPlugin } from '@apollo/server';
 import { type DocumentNode, GraphQLError, type GraphQLSchema } from 'graphql';
+import { type ComplexityEstimator } from '@nestjs/graphql';
 import { fieldExtensionsEstimator, getComplexity, simpleEstimator } from 'graphql-query-complexity';
 
 /**
@@ -69,5 +70,20 @@ export function createComplexityPlugin({
             enforce({ schema, document, operationName, variables: request.variables });
           }),
       }),
+  };
+}
+
+/**
+ * Cost of a paginated list field (`{ items, nextCursor }`): the DB read plus its selection
+ * once per item the page can hold, so a large `first` is paid for and the budget still bites.
+ * The estimate runs before argument validation, so `first` is clamped to 1…`maxFirst`: a
+ * negative value would otherwise subtract from the cost of the rest of the operation.
+ */
+export function connectionComplexity(maxFirst: number): ComplexityEstimator {
+  return ({ args, childComplexity }) => {
+    const requested: unknown = args.first;
+    const first =
+      typeof requested === 'number' ? Math.min(Math.max(requested, 1), maxFirst) : maxFirst;
+    return DB_FIELD_COMPLEXITY + first * childComplexity;
   };
 }
