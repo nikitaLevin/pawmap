@@ -114,7 +114,7 @@ fly deploy --config fly/redis.toml           # Redis only by hand; its build con
 fly secrets list -a pawmap-api               # names and digests only; never print values
 ```
 
-Web https://pawmap-web.fly.dev · API https://pawmap-api.fly.dev. Web and API auto-stop when idle, so the first request after a pause takes a few seconds; the worker is always on (PLAN §8). Production mail is `MAIL_TRANSPORT=disabled` until a sending domain is verified in Resend.
+Web https://caniva.app (https://pawmap-web.fly.dev 301-redirects pages there) · API https://pawmap-api.fly.dev. Web and API auto-stop when idle, so the first request after a pause takes a few seconds; the worker is always on (PLAN §8). Production mail goes through Resend from `no-reply@caniva.app` (PLAN §8).
 
 The `db:*` scripts build the API first and run the TypeORM CLI against `dist/infra/db/data-source.js`. Migrations are listed explicitly in `migrations/index.ts`; a unit test fails if a file is not registered, and an integration test fails if entities drift from the migrations.
 

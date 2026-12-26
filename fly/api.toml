@@ -22,7 +22,7 @@ kill_timeout = "30s"
   PORT = "3001"
   LOG_LEVEL = "info"
   # Emailed verification and reset links point here; never at the request's Host (step 9).
-  WEB_ORIGIN = "https://pawmap-web.fly.dev"
+  WEB_ORIGIN = "https://caniva.app"
 
 # Public HTTPS: the Socket.IO origin (step 15). Stops when idle, starts on the next request.
 [http_service]

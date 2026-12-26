@@ -1,7 +1,8 @@
 # pawmap-notifications (PLAN §3.3, §8). Deployed by .github/workflows/deploy.yml; by hand:
 #   fly deploy . --config fly/notifications.toml --ha=false
 # No public IPs: only a private Flycast address (fly ips allocate-v6 --private).
-# Secrets: REDIS_URL (the same Redis as the API); RESEND_API_KEY once MAIL_TRANSPORT is "resend".
+# Secrets: REDIS_URL (the same Redis as the API) and RESEND_API_KEY. MAIL_TRANSPORT and MAIL_FROM
+# are not secret, so they live in [env] below; never also set them as secrets.
 app = "pawmap-notifications"
 primary_region = "fra"
 swap_size_mb = 512
@@ -16,10 +17,11 @@ kill_timeout = "30s"
   NODE_ENV = "production"
   HEALTH_PORT = "8080"
   LOG_LEVEL = "info"
-  # "disabled" until a sending domain is verified in Resend (SPF, DKIM): every email then fails
-  # permanently and is recorded in the dead-letter queue. To send, set MAIL_TRANSPORT = "resend",
-  # MAIL_FROM = "pawmap <no-reply@your-domain>", and the RESEND_API_KEY secret.
-  MAIL_TRANSPORT = "disabled"
+  # Resend, with caniva.app verified there (SPF and return path on send.caniva.app, DKIM on
+  # resend._domainkey). The worker refuses to start without the RESEND_API_KEY secret.
+  # "disabled" makes every email fail permanently into the dead-letter queue.
+  MAIL_TRANSPORT = "resend"
+  MAIL_FROM = "Caniva <no-reply@caniva.app>"
 
 # Internal /health only. The worker is always on (step 9, PLAN §8): Fly starts a stopped machine
 # only for a request through its proxy, and BullMQ jobs wait in Redis, so an auto-stopped worker

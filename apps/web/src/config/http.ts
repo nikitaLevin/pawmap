@@ -15,6 +15,30 @@ interface RouteRewrite {
   readonly destination: string;
 }
 
+/** Where the app lives (PLAN §8, "Domain"). Emailed links use the API's `WEB_ORIGIN`. */
+export const CANONICAL_ORIGIN = 'https://caniva.app';
+
+/**
+ * Hosts that answer only with a redirect to {@link CANONICAL_ORIGIN}. Matching exact hosts keeps
+ * localhost, Fly's health checks (sent to the machine address) and the apex itself untouched.
+ */
+const REDIRECTED_HOSTS = ['pawmap-web.fly.dev', 'www.caniva.app'] as const;
+
+/**
+ * Pages only. The API paths stay, because a 301 turns a POST into a GET and smoke tests and
+ * installed PWAs on the old host still call them; `_next` and the service worker stay so an
+ * installed copy can still update itself.
+ */
+const PAGE_PATH = '(?!(?:api/v1|graphql)(?:/|$)|_next/|serwist/).*';
+
+interface RouteRedirect {
+  readonly source: string;
+  readonly destination: string;
+  readonly statusCode: 301;
+  // Mutable because Next's `Redirect` type is; every call returns a fresh array.
+  readonly has: { readonly type: 'host'; readonly value: string }[];
+}
+
 interface HeaderRule {
   readonly source: string;
   // Mutable because Next's `Header` type is; every call returns a fresh array.
@@ -39,6 +63,16 @@ export function buildRewrites(apiInternalUrl: string): RouteRewrite[] {
     { source: '/graphql', destination: `${apiInternalUrl}/graphql` },
     { source: '/api/v1/:path*', destination: `${apiInternalUrl}/api/v1/:path*` },
   ];
+}
+
+/** 301 from the old and `www` hosts to the same path (query kept by Next) on the apex. */
+export function buildRedirects(): RouteRedirect[] {
+  return REDIRECTED_HOSTS.map((host) => ({
+    source: `/:path(${PAGE_PATH})`,
+    destination: `${CANONICAL_ORIGIN}/:path`,
+    statusCode: 301,
+    has: [{ type: 'host', value: host }],
+  }));
 }
 
 /**
