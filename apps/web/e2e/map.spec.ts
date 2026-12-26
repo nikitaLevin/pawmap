@@ -43,18 +43,50 @@ function walkerMarkers(page: Page) {
   return page.getByRole('button', { name: /^[A-Z][a-z]+, / });
 }
 
-/** A browser that never answers, like an ignored permission prompt. */
-async function stubSilentGeolocation(page: Page): Promise<void> {
+interface ControlledGeolocation {
+  /** Answers every pending `getCurrentPosition` call with this fix. */
+  readonly deliver: (latitude: number, longitude: number) => Promise<void>;
+}
+
+/**
+ * Replaces `navigator.geolocation` with one that answers only when the test says so, so the
+ * order of events is fixed: never answering is an ignored permission prompt, and a fix sent
+ * after the map has loaded proves the camera moves to it (rather than opening there).
+ */
+async function stubControlledGeolocation(page: Page): Promise<ControlledGeolocation> {
   await page.addInitScript(() => {
+    type Success = (position: { coords: { latitude: number; longitude: number } }) => void;
+    const pending: Success[] = [];
+    Object.defineProperty(window, '__deliverFix', {
+      value: (latitude: number, longitude: number) => {
+        for (const success of pending.splice(0)) {
+          success({ coords: { latitude, longitude } });
+        }
+      },
+    });
     Object.defineProperty(navigator, 'geolocation', {
       value: {
-        getCurrentPosition: () => undefined,
+        getCurrentPosition: (success: Success) => {
+          pending.push(success);
+        },
         watchPosition: () => 0,
         clearWatch: () => undefined,
       },
       configurable: true,
     });
   });
+  return {
+    deliver: (latitude, longitude) =>
+      page.evaluate(
+        ([lat, lng]) => {
+          (window as unknown as { __deliverFix: (a: number, b: number) => void }).__deliverFix(
+            lat,
+            lng,
+          );
+        },
+        [latitude, longitude] as const,
+      ),
+  };
 }
 
 async function openDemoMap(page: Page): Promise<void> {
@@ -138,7 +170,7 @@ test.describe('map preview, tiles blocked', () => {
 
     test('shows the map while locating and offers Munich only after a while', async ({ page }) => {
       await registerThroughForm(page, newOwner());
-      await stubSilentGeolocation(page);
+      await stubControlledGeolocation(page);
       await page.clock.install();
       const fallback = page.getByRole('button', { name: 'Show Munich instead' });
 
@@ -155,26 +187,24 @@ test.describe('map preview, tiles blocked', () => {
       await expect(fallback).toHaveCount(0);
     });
 
-    test.describe('with location allowed', () => {
-      test.use({
-        permissions: ['geolocation'],
-        geolocation: { latitude: 52.516_3, longitude: 13.377_7 },
+    test('moves the loaded map to a fix that arrives later, and keeps only a rounded position', async ({
+      page,
+    }) => {
+      await registerThroughForm(page, newOwner());
+      const geolocation = await stubControlledGeolocation(page);
+      await page.goto('/map');
+      // Opened on Munich; Berlin is far outside this view until the camera moves.
+      await expect(page.locator('.maplibregl-canvas')).toBeVisible({
+        timeout: MAP_LOAD_TIMEOUT_MS,
       });
+      await expect(walkerMarkers(page)).toHaveCount(DEMO_WALKER_COUNT);
 
-      test('moves to the browser position, shows "you" and keeps only a rounded position', async ({
-        page,
-      }) => {
-        await registerThroughForm(page, newOwner());
+      await geolocation.deliver(52.516_3, 13.377_7);
 
-        await page.goto('/map');
-
-        await expect(page.getByRole('img', { name: 'You' })).toBeInViewport({
-          timeout: MAP_LOAD_TIMEOUT_MS,
-        });
-        await expect(page.getByText('so the map shows Munich')).toHaveCount(0);
-        const saved = await page.evaluate((key) => localStorage.getItem(key), LAST_POSITION_KEY);
-        expect(JSON.parse(saved ?? 'null')).toEqual({ latitude: 52.52, longitude: 13.38 });
-      });
+      await expect(page.getByRole('img', { name: 'You' })).toBeInViewport();
+      await expect(page.getByText('Finding your location…')).toHaveCount(0);
+      const saved = await page.evaluate((key) => localStorage.getItem(key), LAST_POSITION_KEY);
+      expect(JSON.parse(saved ?? 'null')).toEqual({ latitude: 52.52, longitude: 13.38 });
     });
   });
 });
