@@ -73,12 +73,18 @@ describe('dogBirthDateSchema', () => {
     expect(dogBirthDateSchema.parse('2026-12-27')).toBe('2026-12-27');
   });
 
-  it('refuses a date in the future in every time zone', () => {
-    expect(dogBirthDateSchema.safeParse('2026-12-28').success).toBe(false);
+  it('refuses a date in the future in every time zone, saying so in words a form can show', () => {
+    const result = dogBirthDateSchema.safeParse('2026-12-28');
+
+    expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+      'A birth date can’t be in the future.',
+    ]);
   });
 
   it(`refuses a date more than ${String(DOG_AGE_MAX_YEARS)} years ago`, () => {
-    expect(dogBirthDateSchema.safeParse('1990-01-01').success).toBe(false);
+    expect(dogBirthDateSchema.safeParse('1990-01-01').error?.issues[0]?.message).toBe(
+      `Enter a birth date within the last ${String(DOG_AGE_MAX_YEARS)} years.`,
+    );
   });
 
   it.each([

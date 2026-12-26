@@ -3,6 +3,7 @@
 import { useQuery } from '@apollo/client/react';
 import { useState } from 'react';
 
+import { DogsSection } from '@/features/dogs/dogs-section';
 import { ThemeToggle } from '@/shared/theme/theme-toggle';
 import { Button } from '@/shared/ui/button';
 import { Skeleton } from '@/shared/ui/skeleton';
@@ -11,12 +12,13 @@ import { MY_PROFILE_QUERY } from './profile.documents';
 import { ProfileForm } from './profile-form';
 import { ProfileView } from './profile-view';
 
-/** `/profile`: the owner's own profile, its edit form, and the appearance setting. */
+/** `/profile`: the owner's own profile and dogs, their edit forms, and the appearance setting. */
 export function ProfileScreen() {
   return (
     <main className="mx-auto grid max-w-md gap-6 p-6">
       <h1 className="text-3xl font-bold">Profile</h1>
       <ProfileSection />
+      <DogsSection />
       <section aria-labelledby="appearance-heading" className="grid gap-3">
         <h2 id="appearance-heading" className="text-lg font-bold">
           Appearance
