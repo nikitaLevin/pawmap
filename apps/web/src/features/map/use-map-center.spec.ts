@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEMO_LOCATIONS, FALLBACK_LOCATION } from '@/config/map';
 
-import { useMapCenter } from './use-map-center';
+import { readLastPosition, saveLastPosition } from './last-position';
+import { LOCATE_GIVE_UP_MS, useMapCenter } from './use-map-center';
 
 type Success = (position: GeolocationPosition) => void;
 type Failure = (error: GeolocationPositionError) => void;
@@ -35,6 +36,8 @@ function stubGeolocation() {
 
 afterEach(() => {
   Reflect.deleteProperty(navigator, 'geolocation');
+  localStorage.clear();
+  vi.useRealTimers();
 });
 
 describe('useMapCenter', () => {
@@ -49,6 +52,74 @@ describe('useMapCenter', () => {
       you: DEMO_LOCATIONS.munich,
     });
     expect(geolocation.getCurrentPosition).not.toHaveBeenCalled();
+  });
+
+  it('while locating, centres on the default place when no position was saved', () => {
+    stubGeolocation();
+
+    const { result } = renderHook(() => useMapCenter(null));
+
+    expect(result.current[0]).toEqual({
+      status: 'locating',
+      center: FALLBACK_LOCATION,
+      you: null,
+      slow: false,
+    });
+  });
+
+  it('while locating, centres on the last saved position, without a "you" marker', () => {
+    saveLastPosition({ latitude: 48.21, longitude: 16.37 });
+    stubGeolocation();
+
+    const { result } = renderHook(() => useMapCenter(null));
+
+    expect(result.current[0]).toMatchObject({
+      status: 'locating',
+      center: { latitude: 48.21, longitude: 16.37 },
+      you: null,
+    });
+  });
+
+  it('saves the new position, rounded, for the next visit', () => {
+    const geolocation = stubGeolocation();
+    renderHook(() => useMapCenter(null));
+
+    geolocation.succeed(52.516_789, 13.377_712);
+
+    expect(readLastPosition()).toEqual({ latitude: 52.52, longitude: 13.38 });
+  });
+
+  it(`marks locating as slow after ${String(LOCATE_GIVE_UP_MS)} ms without an answer`, () => {
+    vi.useFakeTimers();
+    stubGeolocation();
+    const { result } = renderHook(() => useMapCenter(null));
+
+    act(() => {
+      vi.advanceTimersByTime(LOCATE_GIVE_UP_MS - 1);
+    });
+    expect(result.current[0]).toMatchObject({ status: 'locating', slow: false });
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+
+    expect(result.current[0]).toMatchObject({ status: 'locating', slow: true });
+  });
+
+  it('still takes a position that arrives after locating turned slow', () => {
+    vi.useFakeTimers();
+    const geolocation = stubGeolocation();
+    const { result } = renderHook(() => useMapCenter(null));
+    act(() => {
+      vi.advanceTimersByTime(LOCATE_GIVE_UP_MS);
+    });
+
+    geolocation.succeed(52.52, 13.405);
+
+    expect(result.current[0]).toMatchObject({ status: 'located' });
+  });
+
+  it('gives up waiting after about 8 s', () => {
+    expect(LOCATE_GIVE_UP_MS).toBe(8_000);
   });
 
   it('waits for the browser position, then centres on it', () => {

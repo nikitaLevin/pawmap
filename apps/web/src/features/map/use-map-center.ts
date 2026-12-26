@@ -5,13 +5,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { FALLBACK_LOCATION, type MapLocation } from '@/config/map';
 
 import { type LatLng } from './geo';
+import { readLastPosition, saveLastPosition } from './last-position';
 
 /** Why the map shows the fallback place; `skipped`: the owner chose not to wait for a position. */
 export type LocationProblem = 'denied' | 'unavailable' | 'unsupported' | 'skipped';
 
 export type MapCenter =
   | { readonly status: 'demo'; readonly center: LatLng; readonly you: LatLng }
-  | { readonly status: 'locating'; readonly center: LatLng; readonly you: null }
+  | {
+      readonly status: 'locating';
+      readonly center: LatLng;
+      readonly you: null;
+      /** No answer within {@link LOCATE_GIVE_UP_MS}: offer the default place instead. */
+      readonly slow: boolean;
+    }
   | { readonly status: 'located'; readonly center: LatLng; readonly you: LatLng }
   | {
       readonly status: 'unavailable';
@@ -29,6 +36,12 @@ const POSITION_OPTIONS: PositionOptions = {
 
 const PERMISSION_DENIED = 1;
 
+/**
+ * How long the map waits for a first fix before it offers the default place. An ignored
+ * permission prompt never answers (Chrome starts its own timeout only after permission).
+ */
+export const LOCATE_GIVE_UP_MS = 8_000;
+
 function unavailable(reason: LocationProblem): MapCenter {
   return { status: 'unavailable', reason, center: FALLBACK_LOCATION, you: null };
 }
@@ -41,14 +54,20 @@ function initialCenter(demo: MapLocation | null): MapCenter {
   if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
     return unavailable('unsupported');
   }
-  return { status: 'locating', center: FALLBACK_LOCATION, you: null };
+  return {
+    status: 'locating',
+    center: readLastPosition() ?? FALLBACK_LOCATION,
+    you: null,
+    slow: false,
+  };
 }
 
 /**
- * Where the map opens, and a way to stop waiting for the position: Chrome starts the timeout
- * only once permission is granted, so an ignored prompt would keep the map locating forever.
- * The browser position stays in this component's state only: nothing is sent to the API,
- * stored or logged (PLAN §1.2). `?demo=` skips geolocation entirely.
+ * Where the map is centred, and a way to stop waiting for the position. While locating, the
+ * map opens on the last saved position (rounded to about 1 km, browser storage only) or the
+ * default place; after {@link LOCATE_GIVE_UP_MS} without a fix the state turns `slow`, so the
+ * screen can offer the default place. The position is never sent to the API or logged
+ * (PLAN §1.2). `?demo=` skips geolocation entirely.
  */
 export function useMapCenter(demo: MapLocation | null): readonly [MapCenter, () => void] {
   const [state, setState] = useState(() => initialCenter(demo));
@@ -63,6 +82,7 @@ export function useMapCenter(demo: MapLocation | null): readonly [MapCenter, () 
       ({ coords }) => {
         if (active) {
           const you = { latitude: coords.latitude, longitude: coords.longitude };
+          saveLastPosition(you);
           setState({ status: 'located', center: you, you });
         }
       },
@@ -73,8 +93,12 @@ export function useMapCenter(demo: MapLocation | null): readonly [MapCenter, () 
       },
       POSITION_OPTIONS,
     );
+    const giveUp = setTimeout(() => {
+      setState((current) => (current.status === 'locating' ? { ...current, slow: true } : current));
+    }, LOCATE_GIVE_UP_MS);
     return () => {
       active = false;
+      clearTimeout(giveUp);
     };
   }, [isLocating]);
 
