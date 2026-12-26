@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildRedirects,
   buildRewrites,
+  CANONICAL_ORIGIN,
   buildSecurityHeaders,
   DEFAULT_API_INTERNAL_URL,
   resolveApiInternalUrl,
@@ -139,3 +141,52 @@ describe('buildSecurityHeaders', () => {
     }
   });
 });
+
+describe('buildRedirects', () => {
+  it('sends the fly.dev host and www to the apex with a 301, keeping the path', () => {
+    // Act
+    const redirects = buildRedirects();
+
+    // Assert
+    expect(redirects.map((rule) => rule.has[0]?.value)).toEqual([
+      'pawmap-web.fly.dev',
+      'www.caniva.app',
+    ]);
+    for (const rule of redirects) {
+      expect(rule.statusCode).toBe(301);
+      expect(rule.destination).toBe(`${CANONICAL_ORIGIN}/:path`);
+      expect(rule.has).toEqual([{ type: 'host', value: expect.any(String) as string }]);
+    }
+  });
+
+  it('points at https://caniva.app', () => {
+    expect(CANONICAL_ORIGIN).toBe('https://caniva.app');
+  });
+
+  it.each(['/', '/login', '/verify-email', '/home', '/manifest.webmanifest'])(
+    'redirects the page %s',
+    (path) => {
+      expect(matchesRedirectSource(path)).toBe(true);
+    },
+  );
+
+  it.each([
+    '/api/v1/health/ready',
+    '/api/v1/auth/refresh',
+    '/graphql',
+    '/_next/static/chunk.js',
+    '/serwist/sw.js',
+  ])('leaves %s alone, so API calls, smoke tests and the service worker keep working', (path) => {
+    expect(matchesRedirectSource(path)).toBe(false);
+  });
+});
+
+/** The `:path` constraint of the redirect source as a plain regex over the path after `/`. */
+function matchesRedirectSource(path: string): boolean {
+  const [rule] = buildRedirects();
+  const constraint = /^\/:path\((.*)\)$/.exec(rule?.source ?? '')?.[1];
+  if (constraint === undefined) {
+    throw new Error(`unexpected redirect source ${String(rule?.source)}`);
+  }
+  return new RegExp(`^(?:${constraint})$`).test(path.slice(1));
+}

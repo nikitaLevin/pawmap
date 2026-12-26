@@ -13,7 +13,7 @@ import { resolve } from 'node:path';
 
 import { type Browser, chromium, devices, type Page } from '@playwright/test';
 
-const DEFAULT_BASE_URL = 'https://pawmap-web.fly.dev';
+const DEFAULT_BASE_URL = 'https://caniva.app';
 const OUT_DIR =
   process.env.SCREENSHOT_OUT_DIR ?? resolve(import.meta.dirname, '../../../docs/screenshots');
 const DESKTOP_VIEWPORT = { width: 1440, height: 900 } as const;

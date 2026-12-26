@@ -21,7 +21,9 @@ permissions:
 
 env:
   FLYCTL_VERSION: 0.4.123
-  WEB_URL: https://pawmap-web.fly.dev
+  WEB_URL: https://caniva.app
+  # The old host 301-redirects pages to WEB_URL but still proxies the API (PLAN §8, "Domain").
+  LEGACY_WEB_URL: https://pawmap-web.fly.dev
   API_URL: https://pawmap-api.fly.dev
   # Stopped machines start on the first request, and Neon resumes a suspended compute,
   # so smoke tests retry for about a minute before failing.
@@ -126,6 +128,12 @@ jobs:
         run: |
           $SMOKE_CURL --output /dev/null "$WEB_URL/"
           $SMOKE_CURL "$WEB_URL/api/v1/health/ready"
+      - name: Smoke test (old host redirects pages, still proxies the API)
+        run: |
+          redirect=$($SMOKE_CURL --output /dev/null --write-out '%{http_code} %{redirect_url}' "$LEGACY_WEB_URL/login")
+          echo "$redirect"
+          test "$redirect" = "301 $WEB_URL/login"
+          $SMOKE_CURL "$LEGACY_WEB_URL/api/v1/health/ready"
       # PLAN §10.6: GraphQL through the web app's rewrite and proxy, the path browsers use.
       - name: Smoke test (GraphQL { __typename } through the rewrite)
         run: |
