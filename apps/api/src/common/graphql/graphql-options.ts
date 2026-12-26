@@ -8,6 +8,7 @@ import { createComplexityPlugin } from './complexity.plugin.js';
 import { createDepthLimitRule } from './depth-limit.rule.js';
 import { toGraphQLFormattedError } from './gql-error.mapper.js';
 import { type GraphqlContext } from './request-context.js';
+import { type RequestLoaders } from './request-loaders.js';
 
 /** Outside the REST prefix; the web app's rewrite and proxy forward it (apps/web/src/config/http.ts). */
 export const GRAPHQL_PATH = '/graphql';
@@ -23,6 +24,8 @@ export interface GraphqlOptionsInput {
   readonly production: boolean;
   /** Receives the stack of an unexpected error; clients only see a generic message. */
   readonly logError: (detail: unknown) => void;
+  /** Called once per request: DataLoaders cache what they load, so each request needs new ones. */
+  readonly createLoaders: () => RequestLoaders;
 }
 
 function errorDetail(error: unknown): unknown {
@@ -38,11 +41,13 @@ function errorDetail(error: unknown): unknown {
  *   multiply one request's budget);
  * - a token cap on documents, a depth limit as a validation rule, a complexity budget as a plugin;
  * - introspection, the Sandbox and "did you mean" hints only outside production;
- * - errors leave with a shared code in `extensions.code` and no stack trace.
+ * - errors leave with a shared code in `extensions.code` and no stack trace;
+ * - each request's context carries its own DataLoaders.
  */
 export function createGraphqlOptions({
   production,
   logError,
+  createLoaders,
 }: GraphqlOptionsInput): ApolloDriverConfig {
   return {
     driver: ApolloDriver,
@@ -63,7 +68,11 @@ export function createGraphqlOptions({
         : ApolloServerPluginLandingPageLocalDefault({ footer: false }),
       createComplexityPlugin({ maxComplexity: GRAPHQL_MAX_COMPLEXITY }),
     ],
-    context: ({ req, res }: GraphqlContext): GraphqlContext => ({ req, res }),
+    context: ({ req, res }: Pick<GraphqlContext, 'req' | 'res'>): GraphqlContext => ({
+      req,
+      res,
+      loaders: createLoaders(),
+    }),
     formatError: (formatted, error) => {
       const result = toGraphQLFormattedError(formatted, error);
       if (result.extensions?.code === 'INTERNAL_SERVER_ERROR') {

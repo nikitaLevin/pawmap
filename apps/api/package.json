@@ -50,6 +50,7 @@
     "@node-rs/argon2": "^2.2.2",
     "@pawmap/shared-types": "workspace:*",
     "cookie-parser": "^1.4.7",
+    "dataloader": "^2.2.3",
     "graphql": "^16.15.0",
     "graphql-query-complexity": "^2.0.0",
     "ioredis": "^5.11.1",

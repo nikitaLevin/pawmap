@@ -2,6 +2,7 @@ import { type DataSourceOptions } from 'typeorm';
 
 import { type Env } from '../../config/env.js';
 import { RefreshTokenEntity } from '../../modules/auth/refresh-token.entity.js';
+import { DogEntity } from '../../modules/dogs/dog.entity.js';
 import { UserEntity } from '../../modules/users/user.entity.js';
 import { MIGRATIONS } from './migrations/index.js';
 import { SnakeNamingStrategy } from './snake-naming-strategy.js';
@@ -21,7 +22,7 @@ export function buildDataSourceOptions(env: Pick<Env, 'DATABASE_URL'>): DataSour
     connectTimeoutMS: DATABASE_CONNECT_TIMEOUT_MS,
     namingStrategy: new SnakeNamingStrategy(),
     // Listed explicitly, like the migrations, so the same list works from src/ and dist/.
-    entities: [UserEntity, RefreshTokenEntity],
+    entities: [UserEntity, RefreshTokenEntity, DogEntity],
     migrations: MIGRATIONS,
     migrationsTransactionMode: 'each',
     // TypeORM would otherwise CREATE EXTENSION citext on connect because an entity uses it.
