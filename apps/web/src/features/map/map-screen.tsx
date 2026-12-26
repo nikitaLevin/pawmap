@@ -43,32 +43,16 @@ function MapView({ demo }: { readonly demo: MapLocation | null }) {
 
   return (
     <main className="relative h-full overflow-hidden bg-muted">
-      {location.status === 'locating' ? (
-        <Locating onSkip={skipLocating} />
-      ) : (
-        <MapErrorBoundary>
-          <WalkMap
-            center={location.center}
-            you={location.you}
-            walkers={walkers}
-            onSelect={select}
-          />
-        </MapErrorBoundary>
-      )}
-      <TopBar walkerCount={walkers.length} message={statusMessage(location)} />
+      <MapErrorBoundary>
+        <WalkMap center={location.center} you={location.you} walkers={walkers} onSelect={select} />
+      </MapErrorBoundary>
+      <TopBar
+        walkerCount={walkers.length}
+        message={statusMessage(location)}
+        onSkip={location.status === 'locating' && location.slow ? skipLocating : null}
+      />
       <WalkerSheet walker={selected} open={sheetOpen} onOpenChange={setSheetOpen} />
     </main>
-  );
-}
-
-/** While the browser decides; an ignored permission prompt never answers, so offer a way out. */
-function Locating({ onSkip }: { readonly onSkip: () => void }) {
-  return (
-    <div className="grid size-full place-items-center p-6">
-      <Button variant="outline" onClick={onSkip}>
-        Show Munich instead
-      </Button>
-    </div>
   );
 }
 
@@ -90,9 +74,11 @@ function statusMessage(location: MapCenter): string {
 interface TopBarProps {
   readonly walkerCount: number;
   readonly message: string;
+  /** Set once locating has taken too long: an ignored permission prompt never answers. */
+  readonly onSkip: (() => void) | null;
 }
 
-function TopBar({ walkerCount, message }: TopBarProps) {
+function TopBar({ walkerCount, message, onSkip }: TopBarProps) {
   return (
     <div className="pointer-events-none absolute inset-x-0 top-0 z-10 grid gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
       <div className="mx-auto flex w-full max-w-lg items-center gap-2">
@@ -118,6 +104,15 @@ function TopBar({ walkerCount, message }: TopBarProps) {
       >
         {message}
       </p>
+      {onSkip === null ? null : (
+        <Button
+          variant="outline"
+          className="pointer-events-auto mx-auto shadow-md"
+          onClick={onSkip}
+        >
+          Show Munich instead
+        </Button>
+      )}
     </div>
   );
 }

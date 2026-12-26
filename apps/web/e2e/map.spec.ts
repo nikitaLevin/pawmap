@@ -9,6 +9,8 @@ import {
   test,
 } from './fixtures';
 import { MAP_TILE_ORIGIN } from '../src/config/map';
+import { LAST_POSITION_KEY } from '../src/features/map/last-position';
+import { LOCATE_GIVE_UP_MS } from '../src/features/map/use-map-center';
 
 const DEMO_WALKER_COUNT = 10;
 const MAP_LOAD_TIMEOUT_MS = 30_000;
@@ -39,6 +41,20 @@ async function blockTiles(page: Page): Promise<string[]> {
 
 function walkerMarkers(page: Page) {
   return page.getByRole('button', { name: /^[A-Z][a-z]+, / });
+}
+
+/** A browser that never answers, like an ignored permission prompt. */
+async function stubSilentGeolocation(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'geolocation', {
+      value: {
+        getCurrentPosition: () => undefined,
+        watchPosition: () => 0,
+        clearWatch: () => undefined,
+      },
+      configurable: true,
+    });
+  });
 }
 
 async function openDemoMap(page: Page): Promise<void> {
@@ -120,21 +136,44 @@ test.describe('map preview, tiles blocked', () => {
       await expect(walkerMarkers(page)).toHaveCount(DEMO_WALKER_COUNT);
     });
 
+    test('shows the map while locating and offers Munich only after a while', async ({ page }) => {
+      await registerThroughForm(page, newOwner());
+      await stubSilentGeolocation(page);
+      await page.clock.install();
+      const fallback = page.getByRole('button', { name: 'Show Munich instead' });
+
+      await page.goto('/map');
+
+      await expect(page.locator('.maplibregl-canvas')).toBeVisible({
+        timeout: MAP_LOAD_TIMEOUT_MS,
+      });
+      await expect(page.getByRole('status')).toHaveText('Finding your location…');
+      await expect(fallback).toHaveCount(0);
+      await page.clock.fastForward(LOCATE_GIVE_UP_MS);
+      await fallback.click();
+      await expect(page.getByRole('status')).toContainText('the map shows Munich');
+      await expect(fallback).toHaveCount(0);
+    });
+
     test.describe('with location allowed', () => {
       test.use({
         permissions: ['geolocation'],
-        geolocation: { latitude: 52.52, longitude: 13.405 },
+        geolocation: { latitude: 52.516_3, longitude: 13.377_7 },
       });
 
-      test('centres on the browser position and shows "you"', async ({ page }) => {
+      test('moves to the browser position, shows "you" and keeps only a rounded position', async ({
+        page,
+      }) => {
         await registerThroughForm(page, newOwner());
 
         await page.goto('/map');
 
-        await expect(page.getByRole('img', { name: 'You' })).toBeVisible({
+        await expect(page.getByRole('img', { name: 'You' })).toBeInViewport({
           timeout: MAP_LOAD_TIMEOUT_MS,
         });
         await expect(page.getByText('so the map shows Munich')).toHaveCount(0);
+        const saved = await page.evaluate((key) => localStorage.getItem(key), LAST_POSITION_KEY);
+        expect(JSON.parse(saved ?? 'null')).toEqual({ latitude: 52.52, longitude: 13.38 });
       });
     });
   });

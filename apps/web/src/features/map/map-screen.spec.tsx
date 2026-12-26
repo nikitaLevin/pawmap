@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEMO_LOCATIONS } from '@/config/map';
 
 import { DEMO_WALKERS } from './demo-walkers';
+import { saveLastPosition } from './last-position';
 import { MapScreen } from './map-screen';
+import { LOCATE_GIVE_UP_MS } from './use-map-center';
 import { type WalkMapProps } from './walk-map';
 
 const search = { value: new URLSearchParams() };
@@ -50,6 +52,8 @@ beforeEach(() => {
 
 afterEach(() => {
   Reflect.deleteProperty(navigator, 'geolocation');
+  localStorage.clear();
+  vi.useRealTimers();
 });
 
 const MARKER_NAMES = DEMO_WALKERS.map(({ dog }) => `${dog.name}, ${dog.breed}`);
@@ -121,13 +125,39 @@ describe('MapScreen', () => {
     await expectAllMarkers();
   });
 
-  it('shows a locating state until the browser answers', () => {
+  it('shows the map at once while locating, with the pill and no fallback button', () => {
     stubGeolocation(vi.fn());
 
     render(<MapScreen />);
 
+    expect(screen.getByTestId('map')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Finding your location…');
-    expect(screen.queryByTestId('map')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show Munich instead' })).not.toBeInTheDocument();
+  });
+
+  it('opens on the last saved position while locating', () => {
+    saveLastPosition({ latitude: 48.21, longitude: 16.37 });
+    stubGeolocation(vi.fn());
+
+    render(<MapScreen />);
+
+    expect(mapProps.last).toMatchObject({
+      center: { latitude: 48.21, longitude: 16.37 },
+      you: null,
+    });
+  });
+
+  it('offers the fallback only once locating has taken too long', () => {
+    vi.useFakeTimers();
+    stubGeolocation(vi.fn());
+    render(<MapScreen />);
+
+    act(() => {
+      vi.advanceTimersByTime(LOCATE_GIVE_UP_MS);
+    });
+
+    expect(screen.getByRole('button', { name: 'Show Munich instead' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Finding your location…');
   });
 
   it('centres on the browser position and passes it to the map as "you"', async () => {
@@ -144,15 +174,22 @@ describe('MapScreen', () => {
   });
 
   it('lets the owner stop waiting and announces the change in the same live region', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     stubGeolocation(vi.fn());
     render(<MapScreen />);
     const status = screen.getByRole('status');
+    act(() => {
+      vi.advanceTimersByTime(LOCATE_GIVE_UP_MS);
+    });
 
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Show Munich instead' }));
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) })
+      .click(screen.getByRole('button', { name: 'Show Munich instead' }));
 
     // One persistent region, so screen readers announce the new text.
     expect(screen.getByRole('status')).toBe(status);
     expect(status).toHaveTextContent('the map shows Munich');
+    expect(mapProps.last?.center).toEqual(DEMO_LOCATIONS.munich);
     await expectAllMarkers();
   });
 
